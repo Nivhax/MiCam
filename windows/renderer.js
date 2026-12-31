@@ -2,11 +2,25 @@
 const status = document.querySelector('#status'), code = document.querySelector('#code'), network = document.querySelector('#network');
 window.miCam.onStatus(value => { status.textContent = value; });
 window.miCam.onCode(value => { code.value = value; });
-async function loadInterfaces() { const list = await window.miCam.interfaces(); for (const item of list) { const option = document.createElement('option'); option.value = item.address; option.textContent = item.name + ' - ' + item.address; network.appendChild(option); } if (!list.length) status.textContent = 'No private IPv4 interface found'; }
+async function loadInterfaces() {
+  const list = await window.miCam.interfaces();
+  const selected = network.value;
+  network.replaceChildren();
+  for (const { name, address } of list) network.add(new Option(name + ' - ' + address, address));
+  if (list.some(item => item.address === selected)) network.value = selected;
+  document.querySelector('#start').disabled = !list.length;
+  document.querySelector('#refresh').title = list.length ? '' : 'No private IPv4 interface found';
+}
 document.querySelector('#start').addEventListener('click', async () => { try { if (!network.value) throw new Error('Choose a network'); await window.miCam.start(network.value); } catch (e) { status.textContent = 'Could not start pairing: ' + e.message; } });
 document.querySelector('#stop').addEventListener('click', async () => { await window.miCam.stop(); });
-loadInterfaces().catch(() => { status.textContent = 'Could not list network interfaces'; });
+function refreshNetworks() {
+  return loadInterfaces().catch(() => { status.textContent = 'Could not list network interfaces'; });
+}
+document.querySelector('#refresh').addEventListener('click', refreshNetworks);
+window.addEventListener('focus', refreshNetworks);
+refreshNetworks();
 const micStatus = document.querySelector('#mic-status');
+const micLevel = document.querySelector('#mic-level');
 const monitor = document.querySelector('#monitor');
 let audio = null, listening = false, nextAudio = 0;
 const scheduled = new Set();
@@ -21,12 +35,21 @@ monitor.addEventListener('click', async () => {
 });
 window.miCam.onMic(({ kind, data }) => {
   if (kind === 'start') { micStatus.textContent = 'Phone microphone active'; return; }
-  if (kind === 'stop') { micStatus.textContent = 'Microphone inactive'; clearAudio(); return; }
-  if (kind !== 'pcm' || !listening || !audio || audio.state !== 'running') return;
-  if (nextAudio > audio.currentTime + 0.25) return;
-  const bytes = atob(data), buffer = audio.createBuffer(1, bytes.length / 2, 16000);
-  const samples = buffer.getChannelData(0);
-  for (let i = 0; i < samples.length; i++) { let v = bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8); if (v >= 32768) v -= 65536; samples[i] = v / 32768; }
+  if (kind === 'stop') { micStatus.textContent = 'Microphone inactive'; micLevel.value = 0; clearAudio(); return; }
+  if (kind !== 'pcm') return;
+  const bytes = atob(data);
+  const buffer = listening && audio?.state === 'running' && nextAudio <= audio.currentTime + 0.12
+    ? audio.createBuffer(1, bytes.length / 2, 16000) : null;
+  const samples = buffer?.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < bytes.length / 2; i++) {
+    const value = (bytes.charCodeAt(2 * i) | (bytes.charCodeAt(2 * i + 1) << 8)) << 16 >> 16;
+    const sample = value / 32768;
+    if (samples) samples[i] = sample;
+    peak = Math.max(peak, Math.abs(sample));
+  }
+  micLevel.value = Math.max(peak, micLevel.value * 0.9);
+  if (!buffer) return;
   const source = audio.createBufferSource(); source.buffer = buffer; source.connect(audio.destination); scheduled.add(source);
   source.onended = () => scheduled.delete(source);
   const start = Math.max(audio.currentTime + 0.03, nextAudio); source.start(start); nextAudio = start + buffer.duration;

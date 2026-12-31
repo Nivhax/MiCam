@@ -31,6 +31,7 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                     recorder = r
                     check(r.state == AudioRecord.STATE_INITIALIZED)
                     r.startRecording()
+                    check(r.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 }
                 if (running) {
                     send(JSONObject().put("type", "mic-start").put("rate", 16000).put("channels", 1).put("format", "s16le"))
@@ -39,6 +40,7 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                     while (running) {
                         val n = r.read(buffer, 0, buffer.size)
                         if (!running) break
+                        if (n == 0) continue
                         check(n > 0 && n % 2 == 0)
                         send(JSONObject().put("type", "pcm").put("data", Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP)))
                     }

@@ -32,3 +32,12 @@ Date: 2026-12-31
 - On phone hotspot, one-use code was entered, Windows approved the request, and both sides showed paired. Android microphone ON and OFF corresponded to Windows active and inactive status with monitoring enabled. Audible microphone output remains unconfirmed.
 - Android speaker enabled; Windows sent system audio and played a test tone. The user reported hearing it on the phone. Capture stopped and Windows disconnected. This is one short test, not validation of latency, quality, interruptions, simultaneous audio or other topologies.
 - A temporary public-profile firewall exception for v5 was approved for this test, then removed; exact-program rule count was zero afterward. Camera, switching, reconnect, virtual devices, Bluetooth and Gemini remain unimplemented.
+
+## Development update from 5cdc584
+
+- Android debug APK built offline and installed on the TECNO LJ8. SHA-256: D7D9C6609A694073E03EAF9899F343BDE8F8C574A86FBABE26F7035D40E9B106.
+- Windows x64 development package assembled using the existing Electron runtime and updated application archive. The package includes the network refresh control and incoming microphone level meter.
+- All 10 Windows automated pairing, media, integration, and speaker tests passed. These cover synthetic microphone PCM over TLS and speaker IPC. Audible monitoring, Windows-to-phone playback with this build, and Wi-Fi router and Windows hotspot topologies still need verification.
+- Windows speaker capture now uses 32 ms frames (previously 64 ms) and caps app-side socket backpressure earlier. Actual latency, audio quality, CPU, and RAM were not measured.
+- Camera, switching, QR pairing, reconnect, and Windows virtual devices are pending. No release was published.
+- The Windows EXE launched and its renderer exposed the updated controls. The physical phone-hotspot microphone attempt did not pair with the test listener and received zero PCM frames. The cause remains unconfirmed.

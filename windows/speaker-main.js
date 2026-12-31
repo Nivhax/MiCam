@@ -17,7 +17,7 @@ function install(win) {
     const respond = value => { try { Promise.resolve(callback(value)).catch(() => {}); } catch (_) {} };
     const expected = peer;
     if (!expected || request.frame !== win.webContents.mainFrame) return respond({});
-    desktopCapturer.getSources({ types: ['screen'] }).then(sources => respond(peer === expected && sources[0] ? { video: sources[0], audio: 'loopback' } : {})).catch(() => respond({}));
+    desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then(sources => respond(peer === expected && sources[0] ? { video: sources[0], audio: 'loopback' } : {})).catch(() => respond({}));
   });
   ipcMain.handle('speaker-begin', e => {
     if (!trusted(e) || !peer || peer.destroyed || sending) throw new Error('Not connected');
@@ -27,7 +27,7 @@ function install(win) {
   ipcMain.handle('speaker-end', e => { if (!trusted(e)) throw new Error('Denied'); stop(); });
   ipcMain.on('speaker-frame', (e, data) => {
     if (!trusted(e) || !sending || !peer || peer.destroyed || !(data instanceof Uint8Array)) return;
-    if (data.byteLength < 2 || data.byteLength > 2048 || data.byteLength % 2 || peer.writableLength > 65536) return;
+    if (data.byteLength < 2 || data.byteLength > 2048 || data.byteLength % 2 || peer.writableLength > 8192) return;
     const now = Date.now(); tokens = Math.min(64000, tokens + Math.max(0, now - last) * 64); last = now;
     if (tokens < data.byteLength) return;
     tokens -= data.byteLength;

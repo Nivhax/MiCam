@@ -30,7 +30,7 @@ sendAudio.addEventListener('click', async () => {
     if (id !== audioEpoch) { await window.miCam.speakerEnd().catch(() => {}); return; }
     transmitting = true; starting = false;
     const source = audioContext.createMediaStreamSource(stream);
-    processor = audioContext.createScriptProcessor(1024, 1, 1);
+    processor = audioContext.createScriptProcessor(512, 1, 1);
     const mute = audioContext.createGain(); mute.gain.value = 0;
     processor.onaudioprocess = e => {
       if (!transmitting) return;

@@ -113,7 +113,7 @@ class MainActivity : AppCompatActivity() {
                 val data = JSONObject(String(Base64.decode(raw.substring(7), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8))
                 val host = data.getString("host"); val port = data.getInt("port"); val pin = data.getString("fp"); val secret = data.getString("secret")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")) && secret.matches(Regex("[0-9a-f]{64}")))
-                require(data.getLong("expires") > System.currentTimeMillis())
+                // Windows enforces expiry using the clock that issued the code.
                 val expected = pin.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
                 val trust = object : X509TrustManager {
                     override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -128,7 +128,12 @@ class MainActivity : AppCompatActivity() {
                 val current = context.socketFactory.createSocket() as SSLSocket
                 s = current
                 synchronized(lock) { if (id != epoch) { current.close(); return@thread }; socket = current }
-                current.connect(InetSocketAddress(host, port), 10000); current.soTimeout = 70000; current.startHandshake()
+                current.tcpNoDelay = true
+                current.keepAlive = true
+                current.connect(InetSocketAddress(host, port), 10000)
+                current.soTimeout = 10000
+                current.startHandshake()
+                current.soTimeout = 70000
                 val request = JSONObject().put("type", "pair").put("secret", secret).put("name", "Android device").toString() + "\n"
                 current.outputStream.write(request.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
                 report(id, "Waiting for approval on Windows")
@@ -137,7 +142,13 @@ class MainActivity : AppCompatActivity() {
                 current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }
                 while (true) { val line = StringBuilder(); while (true) { val c = reader.read(); if (c < 0) throw java.io.EOFException(); if (c == 10) break; require(line.length < 4096); line.append(c.toChar()) }; receiver.accept(line.toString()) }
                 report(id, "Disconnected")
-            } catch (_: Exception) { report(id, "Pairing failed or disconnected. Check the code and network.") }
+            } catch (_: java.net.SocketTimeoutException) {
+                report(id, "Connection timed out. Check the selected Windows network, firewall, and approval prompt.")
+            } catch (_: java.net.ConnectException) {
+                report(id, "Could not reach MiCam. Check the selected Windows network and create a new code.")
+            } catch (_: Exception) {
+                report(id, "Session ended. Create a new Windows pairing code to connect.")
+            }
             finally { try { s?.close() } catch (_: Exception) {}; synchronized(lock) { if (id == epoch) socket = null }; runOnUiThread { if (synchronized(lock) { id == epoch }) resetMicrophone() } }
         }
     }

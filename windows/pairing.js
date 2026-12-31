@@ -27,6 +27,8 @@ function startPairing(host, { ready, approve, status, connected = () => {} }, al
   let used = false, pending = false, stopped = false;
   const sockets = new Set();
   const server = tls.createServer({ key: id.key, cert: id.cert, minVersion: 'TLSv1.2', handshakeTimeout: 10000 }, socket => {
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true, 10000);
     sockets.add(socket);
     socket.on('error', () => {});
     socket.on('close', () => { sockets.delete(socket); });
