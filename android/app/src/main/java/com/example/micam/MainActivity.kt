@@ -57,7 +57,8 @@ class MainActivity : AppCompatActivity() {
         layout.addView(Button(this).apply {
             text = "Scan QR code"
             setOnClickListener {
-                scanPairing.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                scanPairing.launch(ScanOptions().setCaptureActivity(QrScanActivity::class.java)
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
                     .setPrompt("Scan the MiCam code on Windows").setBeepEnabled(false))
             }
         })
