@@ -11,14 +11,14 @@ MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The 
 3. Turn on the Android microphone. The Windows meter shows incoming signal even with monitoring disabled. Select **Enable local monitoring** to listen.
 4. Turn on **Speaker** on Android and select **Send Windows audio** on Windows to stream system audio. Disconnect to end the session.
 
-If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. A new code is needed after disconnecting.
+If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. After an unexpected drop, both v10 apps can reconnect for up to 30 seconds while the phone stays in MiCam and Windows keeps the same address. Turn media back on after reconnecting. A new code is needed after a manual disconnect.
 
 5. In the v7 apps, select **Start camera** on Android and allow camera access. Use **Switch front/rear camera** to change lenses.
 
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v9 development build is under *windows/dist/v9/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v10 development build is under *windows/dist/v10/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
-Automatic reconnection and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.
+Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

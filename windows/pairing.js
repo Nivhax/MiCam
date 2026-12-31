@@ -26,18 +26,59 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
   const id = identity(), secret = crypto.randomBytes(32), expires = Date.now() + 120000;
   const pin = enablePin ? String(crypto.randomInt(1000000)).padStart(6, '0') : null;
   let pinAttempts = 0;
-  let used = false, pending = false, stopped = false;
+  let pending = false, stopped = false, pairedName = null, active = null;
+  let resumeToken = null, resumeUntil = 0, resumeTimer;
   const sockets = new Set();
+
+  function accept(socket, reconnected) {
+    active = socket;
+    clearTimeout(timer);
+    clearTimeout(resumeTimer);
+    socket.setTimeout(0);
+    let heartbeat;
+    let lastPong = Date.now();
+    const onPong = resumeToken ? () => { lastPong = Date.now(); } : null;
+    socket.once('close', () => {
+      clearInterval(heartbeat);
+      active = null;
+      if (stopped) return;
+      if (!resumeToken) { stop(); status('Disconnected'); return; }
+      resumeUntil = Date.now() + 30000;
+      resumeTimer = setTimeout(() => { stop(); status('Disconnected'); }, 30000);
+      status('Connection lost. Waiting for the phone to reconnect');
+    });
+    try { connected(socket, onPong); } catch { socket.destroy(); return; }
+    const approval = { type: 'approved', camera };
+    if (resumeToken) approval.resumeToken = resumeToken.toString('hex');
+    socket.write(JSON.stringify(approval) + '\n');
+    if (onPong) {
+      heartbeat = setInterval(() => {
+        if (Date.now() - lastPong >= 12000) socket.destroy();
+        else if (socket.writableLength < 1536) socket.write('{"type":"ping"}\n');
+      }, 4000);
+    }
+    status((reconnected ? 'Reconnected to ' : 'Connected to ') + pairedName);
+  }
+
+  function isHexToken(value, token) {
+    return token !== null && typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) &&
+      crypto.timingSafeEqual(Buffer.from(value, 'hex'), token);
+  }
+
   const server = tls.createServer({ key: id.key, cert: id.cert, minVersion: 'TLSv1.2', handshakeTimeout: 10000 }, socket => {
     socket.setNoDelay(true);
     socket.setKeepAlive(true, 10000);
     sockets.add(socket);
     socket.on('error', () => {});
     socket.on('close', () => { sockets.delete(socket); });
-    if (used || pending || stopped || Date.now() > expires) { socket.destroy(); return; }
+    if (pending || active || stopped || Date.now() > (pairedName ? resumeUntil : expires)) {
+      socket.destroy();
+      return;
+    }
     pending = true;
     socket.setTimeout(15000, () => socket.destroy());
-    socket.once('close', () => { pending = false; });
+    const clearPending = () => { pending = false; };
+    socket.once('close', clearPending);
     let input = '';
     socket.setEncoding('utf8');
     const onData = async chunk => {
@@ -49,9 +90,20 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       let request;
       try { request = JSON.parse(input.slice(0, end)); } catch { socket.destroy(); return; }
       if (!request || typeof request !== 'object') { socket.destroy(); return; }
-      const supplied = typeof request.secret === 'string' && /^[0-9a-f]{64}$/.test(request.secret) ? Buffer.from(request.secret, 'hex') : Buffer.alloc(0);
-      let authorized = request.type === 'pair' && supplied.length === secret.length &&
-        crypto.timingSafeEqual(supplied, secret);
+      function activate(reconnected) {
+        socket.removeListener('close', clearPending);
+        clearPending();
+        accept(socket, reconnected);
+      }
+      if (pairedName) {
+        if (request.type !== 'resume' || !isHexToken(request.token, resumeToken) || Date.now() > resumeUntil) {
+          socket.destroy();
+          return;
+        }
+        activate(true);
+        return;
+      }
+      let authorized = request.type === 'pair' && isHexToken(request.secret, secret);
       if (request.type === 'pair-pin' && pin !== null && pinAttempts < 5) {
         pinAttempts++;
         authorized = typeof request.pin === 'string' && /^[0-9]{6}$/.test(request.pin) &&
@@ -63,10 +115,10 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       let ok = false;
       try { ok = await approve(name); } catch {}
       if (!ok || stopped || socket.destroyed || Date.now() > expires) { socket.destroy(); return; }
-      used = true; secret.fill(0); socket.setTimeout(0); socket.once('close', () => status('Disconnected'));
-      try { connected(socket); } catch { socket.destroy(); return; }
-      socket.write(JSON.stringify({ type: 'approved', camera }) + '\n');
-      status('Connected to ' + name);
+      pairedName = name;
+      if (request.reconnect === true) resumeToken = crypto.randomBytes(32);
+      secret.fill(0);
+      activate(false);
     };
     socket.on('data', onData);
   });
@@ -80,11 +132,23 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       host, port: code.port, fingerprint: id.fp, pin
     });
   });
-  const timer = setTimeout(() => { if (!used) { stop(); status('Pairing code expired'); } }, 120000);
-  function stop() {
+  const timer = setTimeout(() => { stop(); status('Pairing code expired'); }, 120000);
+  function stop(graceful = false) {
     if (stopped) return;
-    stopped = true; clearTimeout(timer); secret.fill(0);
-    for (const socket of sockets) socket.destroy();
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(resumeTimer);
+    secret.fill(0);
+    const notify = graceful && resumeToken ? active : null;
+    resumeToken?.fill(0);
+    for (const socket of sockets) {
+      if (socket === notify) {
+        socket.end('{"type":"session-end"}\n');
+        setTimeout(() => socket.destroy(), 500).unref();
+      } else {
+        socket.destroy();
+      }
+    }
     server.close();
   }
   return { stop };

@@ -64,3 +64,10 @@ Date: 2026-12-31
 - Android playback failures now stop only the phone speaker. Windows start/stop handlers coordinate capture and session cleanup. Earlier MiCam process crashes were not captured in the TECNO crash buffer.
 - All 12 automated Windows tests passed, including backpressure and start/stop checks. Windows v9 was packaged and opened. The debug APK built offline and installed on the TECNO LJ8. SHA-256: 867970AB5CD22C61A21BCB266D048440E226414E234B00728EA893452B6EE520.
 - In the TECNO hotspot smoke test, Windows reported streaming and Android reported an active 16 kHz MiCam playback track. No MiCam process crash appeared in the Android crash buffer during the check. Audible delay and longer-run stability remain unmeasured.
+
+## v10 automatic reconnection
+
+- Updated apps can resume an approved session for 30 seconds after an unexpected drop. Reconnection uses an in-memory session token and the same pinned TLS certificate and Windows address. Media remains off after recovery until enabled again.
+- All 13 automated Windows tests passed. The reconnection test rejects an incorrect token and confirms that the approved phone resumes without another approval.
+- The Windows v10 package opened and rendered pairing options. The Android debug APK built offline and installed on the TECNO LJ8. SHA-256: B6B18DE9F1C401B7DB7ABFF3DB9A0D37C217FBB469DD9FDEEDB79882D0E397CC.
+- Physical TECNO hotspot test passed: after QR pairing, the Windows test instance closed only the MiCam connection. The phone resumed the session without another code or approval in about 1.2 seconds, and the connection stayed up through another heartbeat. A full Wi-Fi or hotspot disable/enable cycle remains untested.

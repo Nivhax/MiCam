@@ -13,6 +13,9 @@ import androidx.appcompat.app.AppCompatActivity
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.EOFException
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.security.cert.CertificateException
@@ -134,7 +137,7 @@ class MainActivity : AppCompatActivity() {
         flipButton.isEnabled = false
     }
 
-    private fun resetMicrophone() {
+    private fun resetMedia() {
         stopCamera()
         cameraButton.isEnabled = false
         paired = false; mic?.stop(); mic = null; speakerOn = false; speaker?.close(); speaker = null; speakerButton.text = "Speaker ON"; speakerButton.isEnabled = false
@@ -163,7 +166,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun report(id: Int, value: String) { runOnUiThread { if (synchronized(lock) { id == epoch }) status.text = value } }
     private fun disconnect() {
-        resetMicrophone()
+        resetMedia()
         val old = synchronized(lock) { epoch++; val s = socket; socket = null; s }
         try { old?.close() } catch (_: Exception) {}
         status.text = "Disconnected"
@@ -236,7 +239,6 @@ class MainActivity : AppCompatActivity() {
         val id = synchronized(lock) { epoch }
         status.text = "Connecting..."
         thread(name = "MiCam pairing") {
-            var s: SSLSocket? = null
             try {
                 val data = endpoint ?: run {
                     require(raw.startsWith("MiCam1:") && raw.length <= 3000)
@@ -246,7 +248,7 @@ class MainActivity : AppCompatActivity() {
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
-                val request = JSONObject().put("name", "Android device")
+                val request = JSONObject().put("name", "Android device").put("reconnect", true)
                 if (shortPin == null) {
                     val secret = data.getString("secret")
                     require(secret.matches(Regex("[0-9a-f]{64}")))
@@ -266,34 +268,73 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val context = SSLContext.getInstance("TLS"); context.init(null, arrayOf(trust), null)
-                val current = context.socketFactory.createSocket() as SSLSocket
-                s = current
-                synchronized(lock) { if (id != epoch) { current.close(); return@thread }; socket = current }
-                current.tcpNoDelay = true
-                current.keepAlive = true
-                current.connect(InetSocketAddress(host, port), 10000)
-                current.soTimeout = 10000
-                current.startHandshake()
-                current.soTimeout = 70000
-                val requestLine = request.toString() + "\n"
-                current.outputStream.write(requestLine.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
-                report(id, "Waiting for approval on Windows")
-                lateinit var receiver: SpeakerReceiver
-                receiver = SpeakerReceiver {
-                    runOnUiThread {
-                        if (speaker === receiver) {
-                            speakerOn = false
-                            speakerButton.text = "Speaker ON"
-                            android.widget.Toast.makeText(this, "Phone speaker stopped. Tap Speaker ON to retry.", android.widget.Toast.LENGTH_SHORT).show()
-                        }
+                var token: String? = null
+                var retryUntil = 0L
+                while (synchronized(lock) { id == epoch }) {
+                    val reconnecting = token != null
+                    val current = context.socketFactory.createSocket() as SSLSocket
+                    synchronized(lock) {
+                        if (id != epoch) { current.close(); return@thread }
+                        socket = current
                     }
+                    var established = false
+                    try {
+                        current.tcpNoDelay = true
+                        current.keepAlive = true
+                        current.connect(InetSocketAddress(host, port), if (reconnecting) 2000 else 10000)
+                        current.soTimeout = if (reconnecting) 2000 else 10000
+                        current.startHandshake()
+                        current.soTimeout = if (reconnecting) 2000 else 70000
+                        if (reconnecting) {
+                            sendSessionMessage(current, JSONObject().put("type", "resume").put("token", token))
+                        } else {
+                            sendSessionMessage(current, request)
+                            report(id, "Waiting for approval on Windows")
+                        }
+                        val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
+                        val approval = JSONObject(readSessionLine(reader))
+                        require(approval.optString("type") == "approved")
+                        token = approval.optString("resumeToken").takeIf { it.matches(Regex("[0-9a-f]{64}")) }
+                        current.soTimeout = if (token == null) 0 else 12000
+                        established = true
+                        val receiver = createSpeakerReceiver()
+                        runOnUiThread {
+                            if (synchronized(lock) { id == epoch && socket === current }) {
+                                paired = true
+                                cameraButton.isEnabled = approval.optBoolean("camera")
+                                speaker = receiver
+                                speakerButton.isEnabled = true
+                                micButton.isEnabled = true
+                                status.text = if (reconnecting) "Reconnected" else "Paired"
+                            }
+                        }
+                        try {
+                            while (true) {
+                                when (val line = readSessionLine(reader)) {
+                                    "{\"type\":\"session-end\"}" -> {
+                                        report(id, "Disconnected by Windows")
+                                        return@thread
+                                    }
+                                    "{\"type\":\"ping\"}" -> sendSessionMessage(current, JSONObject().put("type", "pong"))
+                                    else -> receiver.accept(line)
+                                }
+                            }
+                        } finally {
+                            receiver.close()
+                        }
+                    } catch (error: IOException) {
+                        if (token == null) throw error
+                        if (established) retryUntil = android.os.SystemClock.elapsedRealtime() + 30000
+                    } finally {
+                        runCatching { current.close() }
+                        synchronized(lock) { if (socket === current) socket = null }
+                        runOnUiThread { if (synchronized(lock) { id == epoch }) resetMedia() }
+                    }
+                    if (android.os.SystemClock.elapsedRealtime() >= retryUntil) break
+                    report(id, "Connection lost. Reconnecting...")
+                    Thread.sleep(1000)
                 }
-                val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
-                val approval = JSONObject(reader.readLine() ?: "")
-                require(approval.optString("type") == "approved")
-                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; cameraButton.isEnabled = approval.optBoolean("camera"); speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }
-                while (true) { val line = StringBuilder(); while (true) { val c = reader.read(); if (c < 0) throw java.io.EOFException(); if (c == 10) break; require(line.length < 4096); line.append(c.toChar()) }; receiver.accept(line.toString()) }
-                report(id, "Disconnected")
+                report(id, "Disconnected. Create a new Windows pairing code to connect.")
             } catch (_: java.net.SocketTimeoutException) {
                 report(id, "Connection timed out. Check the selected Windows network, firewall, and approval prompt.")
             } catch (_: java.net.ConnectException) {
@@ -301,7 +342,31 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 report(id, "Session ended. Create a new Windows pairing code to connect.")
             }
-            finally { try { s?.close() } catch (_: Exception) {}; synchronized(lock) { if (id == epoch) socket = null }; runOnUiThread { if (synchronized(lock) { id == epoch }) resetMicrophone() } }
         }
     }
+    private fun createSpeakerReceiver(): SpeakerReceiver {
+        lateinit var receiver: SpeakerReceiver
+        receiver = SpeakerReceiver {
+            runOnUiThread {
+                if (speaker === receiver) {
+                    speakerOn = false
+                    speakerButton.text = "Speaker ON"
+                    android.widget.Toast.makeText(this, "Phone speaker stopped. Tap Speaker ON to retry.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        return receiver
+    }
+
+    private fun readSessionLine(reader: BufferedReader): String {
+        val line = StringBuilder()
+        while (true) {
+            val character = reader.read()
+            if (character < 0) throw EOFException()
+            if (character == 10) return line.toString()
+            require(line.length < 4096)
+            line.append(character.toChar())
+        }
+    }
+
 }

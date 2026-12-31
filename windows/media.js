@@ -3,7 +3,7 @@ const MAX_LINE = 2048;
 const MAX_CAMERA_LINE = 44000;
 const CAMERA_PREFIX = '{"type":"camera-frame",';
 const MAX_PENDING = 65536;
-function attachMicrophone(socket, onEvent, onCamera = () => {}) {
+function attachMicrophone(socket, onEvent, onCamera = () => {}, onPong = null) {
   let cameraActive = false, lastFrame = 0;
   function endCamera() {
     if (cameraActive) onCamera('stop');
@@ -33,7 +33,9 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}) {
       let msg;
       try { msg = JSON.parse(line); } catch { fail(); return; }
       if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { fail(); return; }
-      if (msg.type === 'mic-start') {
+      if (msg.type === 'pong' && onPong) {
+        onPong();
+      } else if (msg.type === 'mic-start') {
         if (active || msg.rate !== 16000 || msg.channels !== 1 || msg.format !== 's16le') { fail(); return; }
         active = true; tokens = 64000; last = Date.now(); watch(); onEvent('start');
       } else if (msg.type === 'mic-stop') {
