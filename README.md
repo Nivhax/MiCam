@@ -1,6 +1,6 @@
 # MiCam
 
-MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The development builds support Android microphone monitoring on Windows and Windows system audio playback on Android.
+MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The development builds support Android microphone monitoring on Windows Windows system audio playback on Android, and an experimental phone camera preview on Windows.
 
 ## Pair and stream
 
@@ -11,10 +11,12 @@ MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The 
 
 If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. The listener uses the selected private IPv4 address. A new code is needed after disconnecting.
 
+5. In the v7 apps, select **Start camera** on Android and allow camera access. Use **Switch front/rear camera** to change lenses.
+
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v6 development build is under *windows/dist/v6/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v7 development build is under *windows/dist/v7/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
-Camera streaming and switching, QR pairing, automatic reconnection, and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.
+QR pairing, automatic reconnection, and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

@@ -34,7 +34,7 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                     check(r.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 }
                 if (running) {
-                    send(JSONObject().put("type", "mic-start").put("rate", 16000).put("channels", 1).put("format", "s16le"))
+                    sendSessionMessage(socket, JSONObject().put("type", "mic-start").put("rate", 16000).put("channels", 1).put("format", "s16le"))
                     sentStart = true; started()
                     val buffer = ByteArray(640)
                     while (running) {
@@ -42,7 +42,7 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                         if (!running) break
                         if (n == 0) continue
                         check(n > 0 && n % 2 == 0)
-                        send(JSONObject().put("type", "pcm").put("data", Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP)))
+                        sendSessionMessage(socket, JSONObject().put("type", "pcm").put("data", Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP)))
                     }
                 }
             } catch (_: Exception) {
@@ -53,13 +53,17 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                     try { recorder?.stop() } catch (_: Exception) {}
                     recorder?.release(); recorder = null
                 }
-                if (sentStart) { try { send(JSONObject().put("type", "mic-stop")) } catch (_: Exception) {} }
+                if (sentStart) { try { sendSessionMessage(socket, JSONObject().put("type", "mic-stop")) } catch (_: Exception) {} }
                 finished(error)
             }
         }
     }
-    private fun send(message: JSONObject) {
-        val bytes = (message.toString() + "\n").toByteArray(Charsets.UTF_8)
-        socket.outputStream.write(bytes); socket.outputStream.flush()
+}
+
+internal fun sendSessionMessage(socket: SSLSocket, message: JSONObject) {
+    val bytes = (message.toString() + "\n").toByteArray(Charsets.UTF_8)
+    synchronized(socket) {
+        socket.outputStream.write(bytes)
+        socket.outputStream.flush()
     }
 }

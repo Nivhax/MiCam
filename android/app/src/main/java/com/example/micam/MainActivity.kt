@@ -29,6 +29,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var micState: TextView
     private lateinit var micButton: Button
     private var speaker: SpeakerReceiver? = null
+    private var camera: CameraStreamer? = null
+    private lateinit var cameraButton: Button
+    private lateinit var flipButton: Button
+    private lateinit var cameraState: TextView
     private var speakerOn = false
     private lateinit var speakerButton: Button
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,10 +48,77 @@ class MainActivity : AppCompatActivity() {
         layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
         micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
         micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton); speakerButton = Button(this).apply { text = "Speaker ON"; isEnabled = false; setOnClickListener { speakerOn = !speakerOn; speaker?.setEnabled(speakerOn); speakerButton.text = if (speakerOn) "Speaker OFF" else "Speaker ON" } }; layout.addView(speakerButton)
-        layout.addView(TextView(this).apply { text = "Experimental microphone and speaker streaming. Camera, QR scanning and reconnect are not implemented yet." })
+        cameraState = TextView(this).apply { text = "Camera off" }
+        layout.addView(cameraState)
+        cameraButton = Button(this).apply {
+            text = "Start camera"
+            isEnabled = false
+            setOnClickListener {
+                if (camera != null) stopCameraAfterDrain()
+                else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
+                else requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 102)
+            }
+        }
+        layout.addView(cameraButton)
+        flipButton = Button(this).apply {
+            text = "Switch front/rear camera"
+            isEnabled = false
+            setOnClickListener { camera?.flip() }
+        }
+        layout.addView(flipButton)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
+    @Suppress("DEPRECATION")
+    private fun startCamera() {
+        if (!paired || camera != null) return
+        val active = synchronized(lock) { socket } ?: return
+        val rotation = when (windowManager.defaultDisplay.rotation) {
+            android.view.Surface.ROTATION_90 -> 90
+            android.view.Surface.ROTATION_180 -> 180
+            android.view.Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        lateinit var stream: CameraStreamer
+        stream = CameraStreamer(active, rotation) { message ->
+            runOnUiThread { if (camera === stream) cameraState.text = message }
+        }
+        camera = stream
+        cameraState.text = "Starting camera"
+        cameraButton.text = "Stop camera"
+        flipButton.isEnabled = true
+        stream.start()
+    }
+
+    private fun stopCameraAfterDrain() {
+        val stream = camera ?: return
+        cameraButton.isEnabled = false
+        flipButton.isEnabled = false
+        cameraState.text = "Stopping camera"
+        stream.stop {
+            runOnUiThread {
+                if (camera === stream) {
+                    clearCameraControls()
+                    cameraButton.isEnabled = paired
+                }
+            }
+        }
+    }
+
+    private fun stopCamera() {
+        camera?.stop()
+        clearCameraControls()
+    }
+
+    private fun clearCameraControls() {
+        camera = null
+        cameraState.text = "Camera off"
+        cameraButton.text = "Start camera"
+        flipButton.isEnabled = false
+    }
+
     private fun resetMicrophone() {
+        stopCamera()
+        cameraButton.isEnabled = false
         paired = false; mic?.stop(); mic = null; speakerOn = false; speaker?.close(); speaker = null; speakerButton.text = "Speaker ON"; speakerButton.isEnabled = false
         micState.text = "Microphone OFF"; micButton.text = "Microphone ON"; micButton.isEnabled = false
     }
@@ -95,6 +166,11 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 102) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
+            else cameraState.text = "Camera permission denied"
+            return
+        }
         if (requestCode == 101) { if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && paired) startMicrophone() else micState.text = "Microphone unavailable"; return }
         if (requestCode == 100) {
             val raw = pendingCode; pendingCode = null
@@ -138,8 +214,9 @@ class MainActivity : AppCompatActivity() {
                 current.outputStream.write(request.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
                 report(id, "Waiting for approval on Windows")
                 val receiver = SpeakerReceiver(); val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
-                require(JSONObject(reader.readLine() ?: "").optString("type") == "approved")
-                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }
+                val approval = JSONObject(reader.readLine() ?: "")
+                require(approval.optString("type") == "approved")
+                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; cameraButton.isEnabled = approval.optBoolean("camera"); speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }
                 while (true) { val line = StringBuilder(); while (true) { val c = reader.read(); if (c < 0) throw java.io.EOFException(); if (c == 10) break; require(line.length < 4096); line.append(c.toChar()) }; receiver.accept(line.toString()) }
                 report(id, "Disconnected")
             } catch (_: java.net.SocketTimeoutException) {

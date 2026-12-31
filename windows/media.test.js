@@ -33,3 +33,15 @@ test('excessive PCM burst is rejected', () => {
   for (let i = 0; i < 110 && !s.destroyed; i++) s.emit('data', line({ type: 'pcm', data }));
   assert.equal(s.destroyed, true);
 });
+
+test('camera frames can be interleaved with microphone frames and stop on disconnect', () => {
+  const s = socket(), mic = [], camera = [];
+  attachMicrophone(s, kind => mic.push(kind), (kind, value) => camera.push([kind, value]));
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(12000)]).toString('base64');
+  const frame = line({ type: 'camera-frame', data: jpeg });
+  s.emit('data', start + line({ type: 'camera-start', rotation: 90 }) + frame.slice(0, 4000));
+  s.emit('data', frame.slice(4000) + line({ type: 'pcm', data }));
+  s.destroy();
+  assert.deepEqual(mic, ['start', 'pcm', 'stop']);
+  assert.deepEqual(camera, [['start', 90], ['frame', jpeg], ['stop', undefined]]);
+});

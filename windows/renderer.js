@@ -54,3 +54,22 @@ window.miCam.onMic(({ kind, data }) => {
   source.onended = () => scheduled.delete(source);
   const start = Math.max(audio.currentTime + 0.03, nextAudio); source.start(start); nextAudio = start + buffer.duration;
 });
+
+const cameraStatus = document.querySelector('#camera-status');
+const cameraFrame = document.querySelector('#camera-frame');
+let cameraRotation = 0;
+window.miCam.onCamera(({ kind, data }) => {
+  if (kind === 'start') {
+    cameraRotation = data;
+    cameraStatus.textContent = 'Waiting for camera frames';
+  } else if (kind === 'frame') {
+    cameraFrame.style.transform = 'rotate(' + cameraRotation + 'deg)';
+    cameraFrame.src = 'data:image/jpeg;base64,' + data;
+    cameraFrame.parentElement.hidden = false;
+    cameraStatus.textContent = 'Camera streaming';
+  } else if (kind === 'stop') {
+    cameraFrame.removeAttribute('src');
+    cameraFrame.parentElement.hidden = true;
+    cameraStatus.textContent = 'Camera off';
+  }
+});
