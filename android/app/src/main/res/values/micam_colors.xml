@@ -1,0 +1,12 @@
+<resources>
+    <color name="micam_background">#0E1422</color>
+    <color name="micam_background_tint">#2C1825</color>
+    <color name="micam_panel">#171F31</color>
+    <color name="micam_field">#101729</color>
+    <color name="micam_outline">#35415E</color>
+    <color name="micam_text">#F3F6FF</color>
+    <color name="micam_muted">#A9B5CF</color>
+    <color name="micam_accent">#AEC1FF</color>
+    <color name="micam_on_accent">#192444</color>
+    <color name="micam_success">#8BE2BE</color>
+</resources>

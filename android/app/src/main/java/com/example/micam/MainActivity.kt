@@ -1,19 +1,28 @@
 package com.example.micam
 import android.os.Bundle
+import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.InputFilter
 import android.util.Base64
-import android.view.ViewGroup
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.button.MaterialButton
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONObject
@@ -77,71 +86,182 @@ class MainActivity : AppCompatActivity() {
     private lateinit var speakerButton: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
-        layout.addView(TextView(this).apply { text = "MiCam - local pairing prototype"; textSize = 24f })
-        status = TextView(this).apply { text = "Disconnected"; textSize = 18f }
-        layout.addView(status)
-        layout.addView(TextView(this).apply { text = "Scan the Windows QR code or enter the six-digit code." })
-        code = EditText(this).apply { hint = "Six-digit code"; inputType = InputType.TYPE_CLASS_NUMBER; filters = arrayOf(InputFilter.LengthFilter(6)); setSingleLine(true) }
-        layout.addView(code, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        layout.addView(Button(this).apply {
-            text = "Scan QR code"
-            setOnClickListener {
-                scanPairing.launch(ScanOptions().setCaptureActivity(QrScanActivity::class.java)
-                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("Scan the MiCam code on Windows").setBeepEnabled(false))
-            }
-        })
-        layout.addView(Button(this).apply { text = "Connect"; setOnClickListener { requestPair(code.text.toString().trim()) } })
-        layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
-        micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
-        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton); speakerButton = Button(this).apply { text = "Speaker ON"; isEnabled = false; setOnClickListener { setSpeaker(!speakerOn) } }; layout.addView(speakerButton)
-        cameraState = TextView(this).apply { text = "Camera off" }
-        layout.addView(cameraState)
-        cameraButton = Button(this).apply {
-            text = "Start camera"
-            isEnabled = false
-            setOnClickListener { setCameraPower(camera == null && !cameraPermissionPending) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(24))
         }
-        layout.addView(cameraButton)
-        val qualityRow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        val qualityLabel = TextView(this).apply { text = "Camera quality" }
+        val header = row()
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.micam_mark)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        header.addView(label("MiCam", 29f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(11)
+        })
+        root.addView(header, fullWidth(bottom = 18))
+
+        val connection = panel(root, "Connection")
+        status = label("Disconnected", 13f, bold = true, muted = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            background = surface(R.color.micam_field, radius = 14)
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+        }
+        connection.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        connection.addView(action("Scan QR code", primary = true) {
+            scanPairing.launch(
+                ScanOptions().setCaptureActivity(QrScanActivity::class.java)
+                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Scan the MiCam code on Windows").setBeepEnabled(false)
+            )
+        }, fullWidth(top = 12))
+        val pinRow = row()
+        code = EditText(this).apply {
+            hint = "Six-digit code"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            imeOptions = EditorInfo.IME_ACTION_GO
+            filters = arrayOf(InputFilter.LengthFilter(6))
+            setSingleLine(true)
+            setTextColor(getColor(R.color.micam_text))
+            setHintTextColor(getColor(R.color.micam_muted))
+            setTextSize(15f)
+            background = surface(R.color.micam_field, outlined = true)
+            setPadding(dp(12), 0, dp(10), 0)
+            minHeight = dp(48)
+            setOnEditorActionListener { _, id, _ ->
+                if (id == EditorInfo.IME_ACTION_GO) {
+                    requestPair(text.toString().trim())
+                    true
+                } else false
+            }
+        }
+        pinRow.addView(code, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        pinRow.addView(action("Connect") { requestPair(code.text.toString().trim()) })
+        connection.addView(pinRow, fullWidth(top = 8))
+        connection.addView(action("Disconnect") { disconnect() }, fullWidth(top = 4))
+
+        val audio = panel(root, "Audio")
+        micState = label("Microphone OFF", 13f, muted = true)
+        audio.addView(micState, fullWidth(top = 6))
+        val audioActions = row()
+        micButton = action("Microphone ON") { toggleMicrophone() }.apply { isEnabled = false }
+        speakerButton = action("Speaker ON") { setSpeaker(!speakerOn) }.apply { isEnabled = false }
+        addActions(audioActions, micButton, speakerButton)
+        audio.addView(audioActions, fullWidth(top = 8))
+
+        val video = panel(root, "Camera")
+        cameraState = label("Camera off", 13f, muted = true)
+        video.addView(cameraState, fullWidth(top = 6))
+        cameraButton = action("Start camera") { setCameraPower(camera == null && !cameraPermissionPending) }
+            .apply { isEnabled = false }
+        video.addView(cameraButton, fullWidth(top = 8))
+        val qualityRow = row().apply {
+            background = surface(R.color.micam_field, outlined = true)
+            setPadding(dp(12), 0, dp(8), 0)
+        }
+        val qualityLabel = label("Camera quality", 14f, muted = true)
         qualitySpinner = Spinner(this).apply {
-            id = android.view.View.generateViewId()
+            id = View.generateViewId()
             isEnabled = false
-            minimumHeight = (48 * resources.displayMetrics.density).toInt()
+            minimumHeight = dp(48)
             adapter = ArrayAdapter(
                 this@MainActivity,
                 android.R.layout.simple_spinner_item,
                 qualityOptions.map { if (it == 0) "Auto" else "${it}p" }
             ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (paired && cameraControls) setCameraQuality(qualityOptions[position])
                 }
                 override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
         qualityLabel.labelFor = qualitySpinner.id
-        qualityRow.addView(qualityLabel)
-        qualityRow.addView(qualitySpinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        layout.addView(qualityRow)
-        val cameraActions = LinearLayout(this)
-        flipButton = Button(this).apply {
-            text = "Switch camera"
-            isEnabled = false
-            setOnClickListener { flipCamera() }
+        qualityRow.addView(qualityLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        qualityRow.addView(qualitySpinner, LinearLayout.LayoutParams(dp(114), -2))
+        video.addView(qualityRow, fullWidth(top = 8))
+        val cameraActions = row()
+        flipButton = action("Switch camera") { flipCamera() }.apply { isEnabled = false }
+        rotateButton = action("Rotate preview") { rotateCamera() }.apply { isEnabled = false }
+        addActions(cameraActions, flipButton, rotateButton)
+        video.addView(cameraActions, fullWidth(top = 8))
+        root.addView(label("MiCam by NIKHIL", 12f, muted = true), fullWidth(top = 3))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(getColor(R.color.micam_background_tint), getColor(R.color.micam_background))
+            )
+            addView(root)
         }
-        rotateButton = Button(this).apply {
-            text = "Rotate preview"
-            isEnabled = false
-            setOnClickListener { rotateCamera() }
+        setContentView(scroll)
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val edges = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(edges.left, edges.top, edges.right, edges.bottom)
+            insets
         }
-        cameraActions.addView(flipButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        cameraActions.addView(rotateButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        layout.addView(cameraActions)
-        setContentView(ScrollView(this).apply { addView(layout) })
+        ViewCompat.requestApplyInsets(scroll)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun fullWidth(top: Int = 0, bottom: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply {
+        topMargin = dp(top)
+        bottomMargin = dp(bottom)
+    }
+
+    private fun row() = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+
+    private fun label(value: String, size: Float, bold: Boolean = false, muted: Boolean = false) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(getColor(if (muted) R.color.micam_muted else R.color.micam_text))
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun surface(color: Int, radius: Int = 11, outlined: Boolean = false) =
+        GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(getColor(color))
+            if (outlined) setStroke(dp(1), getColor(R.color.micam_outline))
+        }
+
+    private fun panel(root: LinearLayout, title: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(15), dp(14), dp(15), dp(13))
+        background = surface(R.color.micam_panel, radius = 17, outlined = true)
+        addView(label(title, 18f, bold = true))
+        root.addView(this, fullWidth(bottom = 12))
+    }
+
+    private fun action(title: String, primary: Boolean = false, listener: () -> Unit): Button =
+        MaterialButton(this).apply {
+            text = title
+            isAllCaps = false
+            cornerRadius = dp(11)
+            minimumHeight = dp(48)
+            minHeight = dp(48)
+            setTextColor(getColor(if (primary) R.color.micam_on_accent else R.color.micam_text))
+            backgroundTintList = ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(getColor(R.color.micam_field), getColor(if (primary) R.color.micam_accent else R.color.micam_outline))
+            )
+            if (!primary) setTextColor(ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(getColor(R.color.micam_muted), getColor(R.color.micam_text))
+            ))
+            setOnClickListener { listener() }
+        }
+
+    private fun addActions(row: LinearLayout, first: Button, second: Button) {
+        row.addView(first, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        row.addView(second, LinearLayout.LayoutParams(0, -2, 1f))
+    }
+
     private fun flipCamera() {
         val active = camera ?: return
         if (!flipButton.isEnabled) return

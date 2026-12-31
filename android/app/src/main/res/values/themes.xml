@@ -1,9 +1,17 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.MiCam" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
-        <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
+<resources>
+    <style name="Theme.MiCam" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/micam_accent</item>
+        <item name="colorOnPrimary">@color/micam_on_accent</item>
+        <item name="colorSurface">@color/micam_panel</item>
+        <item name="colorOnSurface">@color/micam_text</item>
+        <item name="colorOnSurfaceVariant">@color/micam_muted</item>
+        <item name="colorOutline">@color/micam_outline</item>
+        <item name="android:windowBackground">@color/micam_background</item>
+        <item name="android:statusBarColor">@color/micam_background</item>
+        <item name="android:navigationBarColor">@color/micam_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/micam_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/micam_launcher</item>
     </style>
-
-    <style name="Theme.MiCam" parent="Base.Theme.MiCam" />
 </resources>

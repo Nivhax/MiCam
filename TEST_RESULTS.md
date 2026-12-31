@@ -122,3 +122,8 @@ Date: 2026-12-31
 - Windows can start and stop the paired phone microphone and camera. Android requires the corresponding permission and MiCam in the foreground for capture to start. Monitor still controls local listening on Windows.
 - All 22 automated tests passed, including permission refusal without disconnect for both capture modes and capability negotiation across reconnect. Windows v19 was packaged.
 - The Android APK built offline. SHA-256: FECA13DFF6F8D3FE56297948CA1104363DB4E3209A6FA438C3572EE8D069C671. The v19 Windows EXE opened, generated a QR, and displayed both new controls.
+
+## Android interface refresh
+
+- Android now uses the Windows MiCam palette and lens mark for its header, launcher icon, and Android launch screen. Pairing, audio and camera controls are grouped into three cards.
+- The debug APK built offline and installed on the TECNO. The redesigned screen opened and its layout and logo were visually checked. SHA-256: 1A597CC1253FD665AA9B777832B64F67C4C8CE30B58C5AA9BC22778F72BB2FB0.
