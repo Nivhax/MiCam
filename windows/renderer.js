@@ -3,11 +3,15 @@ const status = document.querySelector('#status'), code = document.querySelector(
 window.miCam.onStatus(value => { status.textContent = value; });
 window.miCam.onCode(value => { code.value = value; });
 async function loadInterfaces() {
-  const list = await window.miCam.interfaces();
+  const { list, preferred } = await window.miCam.interfaces();
   const selected = network.value;
   network.replaceChildren();
   for (const { name, address } of list) network.add(new Option(name + ' - ' + address, address));
   if (list.some(item => item.address === selected)) network.value = selected;
+  else {
+    const savedNetwork = list.find(item => item.name === preferred);
+    if (savedNetwork) network.value = savedNetwork.address;
+  }
   document.querySelector('#start').disabled = !list.length;
   document.querySelector('#refresh').title = list.length ? '' : 'No private IPv4 interface found';
 }
@@ -28,9 +32,35 @@ function clearAudio() {
   for (const source of scheduled) { try { source.stop(); } catch {} }
   scheduled.clear(); nextAudio = 0;
 }
+const restoreSettings = document.querySelector('#restore-settings');
+let savedSettings, settingsGeneration = 0;
+window.miCam.onDeviceSettings(({ connected, preset }) => {
+  settingsGeneration++;
+  listening = false;
+  clearAudio();
+  monitor.textContent = 'Enable local monitoring';
+  savedSettings = connected ? preset : null;
+  restoreSettings.hidden = !savedSettings;
+});
+function saveAudioChoice(key, value) {
+  const generation = settingsGeneration;
+  window.miCam.saveChoice(key, value).then(preset => {
+    if (settingsGeneration !== generation || !preset) return;
+    savedSettings = preset;
+    restoreSettings.hidden = false;
+  }).catch(() => {});
+}
+restoreSettings.addEventListener('click', () => {
+  if (!savedSettings) return;
+  if (savedSettings.monitor !== undefined && savedSettings.monitor !== listening) monitor.click();
+  if (savedSettings.speaker !== undefined) {
+    document.querySelector('#send-audio').dispatchEvent(new CustomEvent('restore-speaker', { detail: savedSettings.speaker }));
+  }
+});
 monitor.addEventListener('click', async () => {
-  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Enable local monitoring'; return; }
-  try { audio ||= new AudioContext(); await audio.resume(); listening = true; monitor.textContent = 'Disable local monitoring'; }
+  const generation = settingsGeneration;
+  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Enable local monitoring'; saveAudioChoice('monitor', false); return; }
+  try { audio ||= new AudioContext(); await audio.resume(); if (generation !== settingsGeneration) return; listening = true; monitor.textContent = 'Disable local monitoring'; saveAudioChoice('monitor', true); }
   catch { micStatus.textContent = 'Could not enable audio output'; }
 });
 window.miCam.onMic(({ kind, data }) => {

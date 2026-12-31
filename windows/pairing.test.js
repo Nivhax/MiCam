@@ -97,10 +97,14 @@ test('six-digit pairing is limited without disabling the full code', async () =>
 test('an approved phone can reconnect with its session token without another approval', { timeout: 5000 }, async () => {
   let controller, approvals = 0;
   const reconnectStates = new EventEmitter();
+  const windowsId = crypto.randomUUID(), phoneId = crypto.randomUUID();
+  const peers = [];
   const code = await new Promise(resolve => {
     controller = startPairing('127.0.0.1', {
       ready: value => resolve(JSON.parse(Buffer.from(value.slice(7), 'base64url'))),
       approve: async () => { approvals++; return true; },
+      connected: (_socket, _onPong, peer) => peers.push(peer),
+      deviceId: windowsId,
       status: value => {
         if (value.startsWith('Connection lost')) reconnectStates.emit('waiting');
       }
@@ -108,13 +112,15 @@ test('an approved phone can reconnect with its session token without another app
   });
   try {
     const waiting = once(reconnectStates, 'waiting');
-    const initial = JSON.parse(await exchange(code, null, { type: 'pair', secret: code.secret, reconnect: true }));
+    const initial = JSON.parse(await exchange(code, null, { type: 'pair', secret: code.secret, reconnect: true, deviceId: phoneId }));
     assert.match(initial.resumeToken, /^[0-9a-f]{64}$/);
     await waiting;
     const wrong = initial.resumeToken.replace(/^./, digit => digit === 'a' ? 'b' : 'a');
     assert.equal(await exchange(code, null, { type: 'resume', token: wrong }), null);
     const recovered = JSON.parse(await exchange(code, null, { type: 'resume', token: initial.resumeToken }));
     assert.equal(recovered.type, 'approved');
+    assert.equal(recovered.deviceId, windowsId);
+    assert.deepEqual(peers, [phoneId, phoneId]);
     assert.equal(recovered.resumeToken, initial.resumeToken);
     assert.equal(approvals, 1);
   } finally { controller.stop(); }

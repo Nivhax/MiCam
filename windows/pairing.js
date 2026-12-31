@@ -2,6 +2,7 @@
 const tls = require('node:tls');
 const crypto = require('node:crypto');
 const forge = require('node-forge');
+const { deviceIdPattern } = require('./settings');
 function isPrivateIPv4(ip) {
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return false;
   const n = ip.split('.').map(Number);
@@ -21,13 +22,13 @@ function identity() {
   const fp = new crypto.X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase();
   return { cert: pem, key: forge.pki.privateKeyToPem(keys.privateKey), fp };
 }
-function startPairing(host, { ready, approve, status, camera = false, enablePin = false, connected = () => {} }, allowLoopback = false) {
+function startPairing(host, { ready, approve, status, camera = false, enablePin = false, deviceId = null, connected = () => {} }, allowLoopback = false) {
   if (!isPrivateIPv4(host) && !(allowLoopback && host === '127.0.0.1')) throw new Error('Select a private IPv4 interface');
   const id = identity(), secret = crypto.randomBytes(32), expires = Date.now() + 120000;
   const pin = enablePin ? String(crypto.randomInt(1000000)).padStart(6, '0') : null;
   let pinAttempts = 0;
   let pending = false, stopped = false, pairedName = null, active = null;
-  let resumeToken = null, resumeUntil = 0, resumeTimer;
+  let peerId = null, resumeToken = null, resumeUntil = 0, resumeTimer;
   const sockets = new Set();
 
   function accept(socket, reconnected) {
@@ -47,8 +48,9 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       resumeTimer = setTimeout(() => { stop(); status('Disconnected'); }, 30000);
       status('Connection lost. Waiting for the phone to reconnect');
     });
-    try { connected(socket, onPong); } catch { socket.destroy(); return; }
+    try { connected(socket, onPong, peerId); } catch { socket.destroy(); return; }
     const approval = { type: 'approved', camera };
+    if (deviceId) approval.deviceId = deviceId;
     if (resumeToken) approval.resumeToken = resumeToken.toString('hex');
     socket.write(JSON.stringify(approval) + '\n');
     if (onPong) {
@@ -116,6 +118,7 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       try { ok = await approve(name); } catch {}
       if (!ok || stopped || socket.destroyed || Date.now() > expires) { socket.destroy(); return; }
       pairedName = name;
+      if (typeof request.deviceId === 'string' && deviceIdPattern.test(request.deviceId)) peerId = request.deviceId;
       if (request.reconnect === true) resumeToken = crypto.randomBytes(32);
       secret.fill(0);
       activate(false);

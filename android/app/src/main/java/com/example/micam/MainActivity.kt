@@ -20,6 +20,7 @@ import java.net.InetSocketAddress
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.UUID
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.X509TrustManager
@@ -37,6 +38,17 @@ class MainActivity : AppCompatActivity() {
             else status.text = "That QR code is not a MiCam pairing code"
         }
     }
+    private val settings by lazy { getSharedPreferences("device_settings", MODE_PRIVATE) }
+    private val localDeviceId by lazy {
+        settings.getString("device_id", null) ?: UUID.randomUUID().toString().also {
+            settings.edit().putString("device_id", it).apply()
+        }
+    }
+    private val deviceIdPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+    private var windowsDeviceId: String? = null
+    private var cameraSupported = false
+    private var frontCamera = false
+    private lateinit var restoreButton: Button
     private var paired = false
     private var mic: MicrophoneStreamer? = null
     private lateinit var micState: TextView
@@ -67,15 +79,21 @@ class MainActivity : AppCompatActivity() {
         })
         layout.addView(Button(this).apply { text = "Connect"; setOnClickListener { requestPair(code.text.toString().trim()) } })
         layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
+        restoreButton = Button(this).apply {
+            text = "Restore last settings"
+            visibility = android.view.View.GONE
+            setOnClickListener { restoreMedia() }
+        }
+        layout.addView(restoreButton)
         micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
-        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton); speakerButton = Button(this).apply { text = "Speaker ON"; isEnabled = false; setOnClickListener { speakerOn = !speakerOn; speaker?.setEnabled(speakerOn); speakerButton.text = if (speakerOn) "Speaker OFF" else "Speaker ON" } }; layout.addView(speakerButton)
+        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton); speakerButton = Button(this).apply { text = "Speaker ON"; isEnabled = false; setOnClickListener { setSpeaker(!speakerOn); saveChoice("speaker", speakerOn) } }; layout.addView(speakerButton)
         cameraState = TextView(this).apply { text = "Camera off" }
         layout.addView(cameraState)
         cameraButton = Button(this).apply {
             text = "Start camera"
             isEnabled = false
             setOnClickListener {
-                if (camera != null) stopCameraAfterDrain()
+                if (camera != null) { saveChoice("camera", false); stopCameraAfterDrain() }
                 else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
                 else requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 102)
             }
@@ -84,14 +102,54 @@ class MainActivity : AppCompatActivity() {
         flipButton = Button(this).apply {
             text = "Switch front/rear camera"
             isEnabled = false
-            setOnClickListener { camera?.flip() }
+            setOnClickListener {
+                camera?.let {
+                    frontCamera = !frontCamera
+                    saveChoice("front", frontCamera)
+                    it.flip()
+                }
+            }
         }
         layout.addView(flipButton)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
+    private fun setSpeaker(enabled: Boolean) {
+        speakerOn = enabled
+        speaker?.setEnabled(enabled)
+        speakerButton.text = if (enabled) "Speaker OFF" else "Speaker ON"
+    }
+
+    private fun savedChoice(key: String): Boolean =
+        windowsDeviceId?.let { settings.getBoolean("$it.$key", false) } ?: false
+
+    private fun saveChoice(key: String, value: Boolean) {
+        val peer = windowsDeviceId ?: return
+        settings.edit().putBoolean("$peer.$key", value).putBoolean("$peer.has_preset", true).apply()
+        restoreButton.visibility = android.view.View.VISIBLE
+    }
+
+    private fun restoreMedia() {
+        if (!paired || windowsDeviceId == null || !savedChoice("has_preset")) return
+        setSpeaker(savedChoice("speaker"))
+        if (!savedChoice("mic")) mic?.stop()
+        if (!savedChoice("camera") && camera != null) stopCameraAfterDrain()
+        val permissions = mutableListOf<String>()
+        if (savedChoice("mic") && mic == null) {
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startMicrophone()
+            } else permissions.add(android.Manifest.permission.RECORD_AUDIO)
+        }
+        if (cameraSupported && savedChoice("camera") && camera == null) {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startCamera()
+            } else permissions.add(android.Manifest.permission.CAMERA)
+        }
+        if (permissions.isNotEmpty()) requestPermissions(permissions.toTypedArray(), 103)
+    }
+
     @Suppress("DEPRECATION")
     private fun startCamera() {
-        if (!paired || camera != null) return
+        if (!paired || !cameraSupported || camera != null) return
         val active = synchronized(lock) { socket } ?: return
         val rotation = when (windowManager.defaultDisplay.rotation) {
             android.view.Surface.ROTATION_90 -> 90
@@ -100,8 +158,13 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         lateinit var stream: CameraStreamer
-        stream = CameraStreamer(active, rotation) { message ->
-            runOnUiThread { if (camera === stream) cameraState.text = message }
+        stream = CameraStreamer(active, rotation, frontCamera) { message ->
+            runOnUiThread {
+                if (camera === stream) {
+                    cameraState.text = message
+                    if (cameraButton.isEnabled && message.endsWith("camera streaming")) saveChoice("camera", true)
+                }
+            }
         }
         camera = stream
         cameraState.text = "Starting camera"
@@ -119,7 +182,7 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (camera === stream) {
                     clearCameraControls()
-                    cameraButton.isEnabled = paired
+                    cameraButton.isEnabled = paired && cameraSupported
                 }
             }
         }
@@ -138,13 +201,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetMedia() {
+        windowsDeviceId = null
+        cameraSupported = false
+        frontCamera = false
+        restoreButton.visibility = android.view.View.GONE
         stopCamera()
         cameraButton.isEnabled = false
         paired = false; mic?.stop(); mic = null; speakerOn = false; speaker?.close(); speaker = null; speakerButton.text = "Speaker ON"; speakerButton.isEnabled = false
         micState.text = "Microphone OFF"; micButton.text = "Microphone ON"; micButton.isEnabled = false
     }
     private fun toggleMicrophone() {
-        if (mic != null) { mic?.stop(); micState.text = "Stopping microphone..."; micButton.isEnabled = false; return }
+        if (mic != null) { saveChoice("mic", false); mic?.stop(); micState.text = "Stopping microphone..."; micButton.isEnabled = false; return }
         if (!paired) return
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 101); return
@@ -155,7 +222,7 @@ class MainActivity : AppCompatActivity() {
         if (!paired || mic != null) return
         val active = synchronized(lock) { socket } ?: return
         lateinit var stream: MicrophoneStreamer
-        stream = MicrophoneStreamer(active, { runOnUiThread { if (mic === stream && paired && micButton.isEnabled) micState.text = "Microphone ON" } }) { error -> runOnUiThread {
+        stream = MicrophoneStreamer(active, { runOnUiThread { if (mic === stream && paired && micButton.isEnabled) { micState.text = "Microphone ON"; saveChoice("mic", true) } } }) { error -> runOnUiThread {
             if (mic === stream) {
                 mic = null; micState.text = error ?: "Microphone OFF"
                 micButton.text = "Microphone ON"; micButton.isEnabled = paired
@@ -187,6 +254,13 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 103) {
+            if (paired && savedChoice("mic") &&
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) startMicrophone()
+            if (paired && savedChoice("camera") &&
+                checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
+            return
+        }
         if (requestCode == 102) {
             if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
             else cameraState.text = "Camera permission denied"
@@ -248,7 +322,7 @@ class MainActivity : AppCompatActivity() {
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
-                val request = JSONObject().put("name", "Android device").put("reconnect", true)
+                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId)
                 if (shortPin == null) {
                     val secret = data.getString("secret")
                     require(secret.matches(Regex("[0-9a-f]{64}")))
@@ -301,7 +375,11 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (synchronized(lock) { id == epoch && socket === current }) {
                                 paired = true
-                                cameraButton.isEnabled = approval.optBoolean("camera")
+                                windowsDeviceId = approval.optString("deviceId").takeIf { deviceIdPattern.matches(it) }
+                                cameraSupported = approval.optBoolean("camera")
+                                frontCamera = savedChoice("front")
+                                restoreButton.visibility = if (savedChoice("has_preset")) android.view.View.VISIBLE else android.view.View.GONE
+                                cameraButton.isEnabled = cameraSupported
                                 speaker = receiver
                                 speakerButton.isEnabled = true
                                 micButton.isEnabled = true

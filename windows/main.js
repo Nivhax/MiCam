@@ -7,7 +7,8 @@ const { attachMicrophone } = require('./media');
 const speaker = require('./speaker-main');
 const QRCode = require('qrcode');
 const { advertise } = require('./discovery');
-let win, session, stopDiscovery, generation = 0;
+const { openSettings } = require('./settings');
+let win, session, stopDiscovery, settings, activePeer = null, generation = 0;
 let pairingDisplay = 0;
 function clearPairingDisplay() {
   pairingDisplay++;
@@ -21,15 +22,22 @@ function interfaces() {
     (entries || []).filter(e => e.family === 'IPv4' && !e.internal && isPrivateIPv4(e.address)).map(e => ({ name, address: e.address })));
 }
 function send(channel, value) { if (win && !win.isDestroyed()) win.webContents.send(channel, value); }
-function stop() { generation++; speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
+function setActivePeer(id) {
+  activePeer = id;
+  send('device-settings', { connected: id !== null, preset: id ? settings?.preset(id) : null });
+}
+function stop() { generation++; setActivePeer(null); speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
 function trusted(event) { return win && event.sender === win.webContents; }
-ipcMain.handle('interfaces', event => { if (!trusted(event)) throw new Error('Denied'); return interfaces(); });
+ipcMain.handle('interfaces', event => { if (!trusted(event)) throw new Error('Denied'); return { list: interfaces(), preferred: settings?.network() || '' }; });
 ipcMain.handle('start', (event, host) => {
   if (!trusted(event) || !interfaces().some(i => i.address === host)) throw new Error('Invalid interface');
+  const selected = interfaces().find(item => item.address === host);
+  try { settings?.saveNetwork(selected.name); } catch {}
   stop(); const id = generation; send('status', 'Creating pairing code...');
   session = startPairing(host, {
     camera: true,
     enablePin: true,
+    deviceId: settings?.deviceId,
     ready: async (code, endpoint) => {
       if (id !== generation) return;
       const display = pairingDisplay;
@@ -49,7 +57,10 @@ ipcMain.handle('start', (event, host) => {
       });
     },
     status: value => { if (id === generation) { send('status', value); if (value.startsWith('Connected') || value === 'Pairing code expired') clearPairingDisplay(); } },
-    connected: (socket, onPong) => { speaker.setPeer(socket); attachMicrophone(socket, (kind, data) => { if (id === generation) send('mic', { kind, data }); }, (kind, data) => {
+    connected: (socket, onPong, peerId) => {
+      setActivePeer(peerId);
+      socket.once('close', () => { if (id === generation) setActivePeer(null); });
+      speaker.setPeer(socket); attachMicrophone(socket, (kind, data) => { if (id === generation) send('mic', { kind, data }); }, (kind, data) => {
       if (id === generation) send('camera', { kind, data });
     }, onPong); },
     approve: async name => { if (id !== generation) return false;
@@ -59,7 +70,15 @@ ipcMain.handle('start', (event, host) => {
   });
 });
 ipcMain.handle('stop', event => { if (!trusted(event)) throw new Error('Denied'); stop(); });
+ipcMain.handle('save-choice', (event, key, value) => {
+  if (!trusted(event) || !activePeer) return null;
+  try {
+    settings?.saveChoice(activePeer, key, value);
+    return settings?.preset(activePeer) ?? null;
+  } catch { return null; }
+});
 app.whenReady().then(() => {
+  try { settings = openSettings(path.join(app.getPath('userData'), 'local-settings')); } catch {}
   win = new BrowserWindow({ width: 760, height: 620, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   speaker.install(win); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());

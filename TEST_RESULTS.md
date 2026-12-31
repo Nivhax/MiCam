@@ -71,3 +71,10 @@ Date: 2026-12-31
 - All 13 automated Windows tests passed. The reconnection test rejects an incorrect token and confirms that the approved phone resumes without another approval.
 - The Windows v10 package opened and rendered pairing options. The Android debug APK built offline and installed on the TECNO LJ8. SHA-256: B6B18DE9F1C401B7DB7ABFF3DB9A0D37C217FBB469DD9FDEEDB79882D0E397CC.
 - Physical TECNO hotspot test passed: after QR pairing, the Windows test instance closed only the MiCam connection. The phone resumed the session without another code or approval in about 1.2 seconds, and the connection stayed up through another heartbeat. A full Wi-Fi or hotspot disable/enable cycle remains untested.
+
+## v11 local device settings
+
+- Windows stores the selected interface and each phone's audio preferences. Android stores each PC's microphone, speaker, camera and lens preferences. Use Restore last settings after connecting. Settings are stored independently on each device.
+- All 14 automated Windows tests passed, including per-device isolation, persistence across a restart, and preservation of the phone identity across reconnects.
+- Windows v11 launched and rendered pairing options. The Android debug APK built offline and installed on the TECNO LJ8. SHA-256: AF8E3EE80FC280163A8A5C91A4707C31B229AEC304EC5E1A29E3A6487FCEB5ED.
+- The tester paired v11 on the TECNO hotspot and reported the update working. Reapplying each individual media setting across an app reinstall was not tested.

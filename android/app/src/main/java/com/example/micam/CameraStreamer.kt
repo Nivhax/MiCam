@@ -18,6 +18,7 @@ import javax.net.ssl.SSLSocket
 class CameraStreamer(
     private val socket: SSLSocket,
     private val displayRotation: Int,
+    useFrontCamera: Boolean,
     private val status: (String) -> Unit
 ) {
     private val thread = HandlerThread("MiCam camera").apply { start() }
@@ -25,7 +26,7 @@ class CameraStreamer(
     private var camera: Camera? = null
     private var texture: SurfaceTexture? = null
     private var streaming = false
-    private var facing = Camera.CameraInfo.CAMERA_FACING_BACK
+    private var facing = if (useFrontCamera) Camera.CameraInfo.CAMERA_FACING_FRONT else Camera.CameraInfo.CAMERA_FACING_BACK
     @Volatile private var stopped = false
 
     fun start() { handler.post { open() } }
