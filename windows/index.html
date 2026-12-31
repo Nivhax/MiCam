@@ -59,6 +59,7 @@
           <p id="camera-status" class="state-label" role="status">Camera off</p>
         </div>
         <div class="camera-toolbar">
+          <button id="camera-power" class="button button-primary" disabled>Turn camera on</button>
           <label for="camera-quality">Quality</label>
           <select id="camera-quality" disabled>
             <option value="0">Auto</option>
@@ -86,7 +87,10 @@
           <p id="mic-status" class="state-label" role="status">Microphone inactive</p>
           <label for="mic-level">Input level</label>
           <meter id="mic-level" min="0" max="1" value="0"></meter>
-          <button id="monitor" class="button button-outline" aria-pressed="false">Monitor</button>
+          <div class="mic-actions">
+            <button id="phone-mic" class="button button-primary" disabled>Turn mic on</button>
+            <button id="monitor" class="button button-outline" aria-pressed="false">Monitor</button>
+          </div>
         </section>
 
         <section class="panel audio-panel" aria-labelledby="speaker-title">

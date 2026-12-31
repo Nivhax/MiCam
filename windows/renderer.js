@@ -37,6 +37,42 @@ refreshNetworks();
 const micStatus = document.querySelector('#mic-status');
 const micLevel = document.querySelector('#mic-level');
 const monitor = document.querySelector('#monitor');
+const phoneMic = document.querySelector('#phone-mic');
+let phoneMicAvailable = false, phoneMicActive = false, micPending = null, micTimer;
+function updatePhoneMic() {
+  phoneMic.disabled = !phoneMicAvailable || micPending !== null;
+  phoneMic.textContent = phoneMicActive ? 'Turn mic off' : 'Turn mic on';
+}
+function completeMicRequest() {
+  clearTimeout(micTimer);
+  micPending = null;
+  updatePhoneMic();
+}
+window.miCam.onMicControls(available => {
+  phoneMicAvailable = available;
+  phoneMicActive = false;
+  completeMicRequest();
+});
+phoneMic.addEventListener('click', async () => {
+  const request = { enabled: !phoneMicActive };
+  micPending = request;
+  updatePhoneMic();
+  micStatus.textContent = request.enabled ? 'Starting mic. Check the phone for permission.' : 'Stopping phone mic';
+  try {
+    if (!await window.miCam.micCommand(request.enabled)) throw new Error('Unavailable');
+    if (micPending !== request) return;
+    micTimer = setTimeout(() => {
+      if (micPending !== request) return;
+      completeMicRequest();
+      micStatus.textContent = 'No response. Check MiCam on your phone.';
+    }, 10000);
+  } catch {
+    if (micPending !== request) return;
+    completeMicRequest();
+    micStatus.textContent = 'Phone mic control unavailable';
+  }
+});
+
 let audio = null, listening = false, nextAudio = 0;
 const scheduled = new Set();
 function clearAudio() {
@@ -58,8 +94,22 @@ monitor.addEventListener('click', async () => {
   catch { micStatus.textContent = 'Could not enable audio output'; }
 });
 window.miCam.onMic(({ kind, data }) => {
-  if (kind === 'start') { micStatus.textContent = 'Phone microphone active'; return; }
-  if (kind === 'stop') { micStatus.textContent = 'Microphone inactive'; micLevel.value = 0; clearAudio(); return; }
+  if (kind === 'start' || kind === 'stop') {
+    phoneMicActive = kind === 'start';
+    completeMicRequest();
+    micStatus.textContent = phoneMicActive ? 'Phone microphone active' : 'Microphone inactive';
+    if (!phoneMicActive) { micLevel.value = 0; clearAudio(); }
+    return;
+  }
+  if (kind === 'error') {
+    completeMicRequest();
+    micStatus.textContent = {
+      foreground: 'Open MiCam on the phone to turn on its mic.',
+      permission: 'Microphone permission was denied on the phone.',
+      capture: 'The phone microphone could not start or stopped unexpectedly.'
+    }[data];
+    return;
+  }
   if (kind !== 'pcm') return;
   const bytes = atob(data);
   const buffer = listening && audio?.state === 'running' && nextAudio <= audio.currentTime + 0.12
@@ -82,6 +132,8 @@ window.miCam.onMic(({ kind, data }) => {
 const cameraStatus = document.querySelector('#camera-status');
 const cameraFrame = document.querySelector('#camera-frame');
 const cameraPlaceholder = document.querySelector('#camera-placeholder');
+const cameraPowerButton = document.querySelector('#camera-power');
+let remoteCameraPower = false, cameraPowerPending = null, cameraPowerTimer;
 const cameraQuality = document.querySelector('#camera-quality');
 const cameraRotate = document.querySelector('#camera-rotate');
 const cameraFlip = document.querySelector('#camera-flip');
@@ -126,10 +178,19 @@ function updateCameraControls() {
   cameraQuality.disabled = !remoteCameraControls;
   cameraFlip.disabled = !remoteCameraControls || !cameraStarted;
   cameraRotate.disabled = !cameraStarted;
+  cameraPowerButton.disabled = !remoteCameraPower || cameraPowerPending !== null;
+  cameraPowerButton.textContent = cameraStarted ? 'Turn camera off' : 'Turn camera on';
 }
-window.miCam.onCameraControls(({ controls, rotation }) => {
+function completeCameraPower() {
+  clearTimeout(cameraPowerTimer);
+  cameraPowerPending = null;
+  updateCameraControls();
+}
+window.miCam.onCameraControls(({ controls, rotation, power }) => {
   remoteCameraControls = controls;
   remoteRotation = rotation;
+  remoteCameraPower = power;
+  completeCameraPower();
   if (!controls) {
     cameraQuality.value = '0';
     localRotation = 0;
@@ -142,6 +203,25 @@ async function cameraCommand(command, quality) {
   } catch {}
   cameraStatus.textContent = 'Camera control unavailable';
 }
+cameraPowerButton.addEventListener('click', async () => {
+  const request = { enabled: !cameraStarted };
+  cameraPowerPending = request;
+  updateCameraControls();
+  cameraStatus.textContent = request.enabled ? 'Starting camera. Check the phone for permission.' : 'Stopping phone camera';
+  try {
+    if (!await window.miCam.cameraCommand('power', request.enabled)) throw new Error('Unavailable');
+    if (cameraPowerPending !== request) return;
+    cameraPowerTimer = setTimeout(() => {
+      if (cameraPowerPending !== request) return;
+      completeCameraPower();
+      cameraStatus.textContent = 'No response. Check MiCam on your phone.';
+    }, 10000);
+  } catch {
+    if (cameraPowerPending !== request) return;
+    completeCameraPower();
+    cameraStatus.textContent = 'Phone camera control unavailable';
+  }
+});
 cameraQuality.addEventListener('change', () => cameraCommand('quality', Number(cameraQuality.value)));
 cameraFlip.addEventListener('click', () => cameraCommand('flip'));
 cameraRotate.addEventListener('click', () => {
@@ -154,6 +234,7 @@ window.miCam.onCamera(({ kind, data }) => {
     frameGeneration++;
     pendingFrame = null;
     cameraStarted = true;
+    completeCameraPower();
     cameraRotation = typeof data === 'number' ? data : data.rotation;
     if (typeof data === 'object') {
       cameraDescription = (data.front ? 'Front' : 'Rear') + ' · ' + data.width + ' × ' + data.height;
@@ -170,11 +251,18 @@ window.miCam.onCamera(({ kind, data }) => {
   } else if (kind === 'frame') {
     pendingFrame = { data, generation: frameGeneration };
     paintCameraFrames();
+  } else if (kind === 'error') {
+    completeCameraPower();
+    cameraStatus.textContent = {
+      foreground: 'Open MiCam on the phone to turn on its camera.',
+      permission: 'Camera permission was denied on the phone.',
+      capture: 'The phone camera could not start or stopped unexpectedly.'
+    }[data];
   } else if (kind === 'stop') {
     frameGeneration++;
     pendingFrame = null;
     cameraStarted = false;
-    updateCameraControls();
+    completeCameraPower();
     cameraFrame.parentElement.hidden = true;
     cameraPlaceholder.hidden = false;
     cameraStatus.textContent = 'Camera off';

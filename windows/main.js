@@ -8,7 +8,7 @@ const speaker = require('./speaker-main');
 const QRCode = require('qrcode');
 const { advertise } = require('./discovery');
 const { openSettings } = require('./settings');
-let win, session, stopDiscovery, settings, cameraPeer = null, remoteRotation = false, generation = 0;
+let win, session, stopDiscovery, settings, cameraPeer = null, micPeer = null, remoteRotation = false, remoteCameraPower = false, generation = 0;
 let pairingDisplay = 0;
 function clearPairingDisplay() {
   pairingDisplay++;
@@ -21,12 +21,17 @@ function interfaces() {
     (entries || []).filter(e => e.family === 'IPv4' && !e.internal && isPrivateIPv4(e.address)).map(e => ({ name, address: e.address })));
 }
 function send(channel, value) { if (win && !win.isDestroyed()) win.webContents.send(channel, value); }
-function setCameraPeer(socket, rotation = false) {
+function setCameraPeer(socket, rotation = false, power = false) {
   cameraPeer = socket;
   remoteRotation = rotation;
-  send('camera-controls', { controls: Boolean(socket), rotation });
+  remoteCameraPower = power;
+  send('camera-controls', { controls: Boolean(socket), rotation, power });
 }
-function stop() { generation++; setCameraPeer(null); speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
+function setMicPeer(socket) {
+  micPeer = socket;
+  send('mic-controls', Boolean(socket));
+}
+function stop() { generation++; setCameraPeer(null); setMicPeer(null); speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
 function trusted(event) { return win && event.sender === win.webContents; }
 ipcMain.handle('interfaces', event => { if (!trusted(event)) throw new Error('Denied'); return { list: interfaces(), preferred: settings?.network() || '' }; });
 ipcMain.handle('start', (event, host) => {
@@ -56,9 +61,12 @@ ipcMain.handle('start', (event, host) => {
       });
     },
     status: value => { if (id === generation) { send('status', value); if (value.startsWith('Connected') || value === 'Pairing code expired') clearPairingDisplay(); } },
-    connected: (socket, onActivity, _peerId, cameraControls, cameraRotation) => {
-      setCameraPeer(cameraControls ? socket : null, cameraRotation);
-      socket.once('close', () => { if (id === generation) setCameraPeer(null); });
+    connected: (socket, onActivity, _peerId, cameraControls, cameraRotation, microphoneControl, cameraPower) => {
+      setCameraPeer(cameraControls ? socket : null, cameraRotation, cameraPower);
+      setMicPeer(microphoneControl ? socket : null);
+      socket.once('close', () => {
+        if (id === generation) { setCameraPeer(null); setMicPeer(null); }
+      });
       speaker.setPeer(socket); attachMicrophone(socket, (kind, data) => { if (id === generation) send('mic', { kind, data }); }, (kind, data) => {
       if (id === generation) send('camera', { kind, data });
     }, onActivity); },
@@ -69,12 +77,18 @@ ipcMain.handle('start', (event, host) => {
   });
 });
 ipcMain.handle('stop', event => { if (!trusted(event)) throw new Error('Denied'); stop(); });
-ipcMain.handle('camera-command', (event, command, quality) => {
+ipcMain.handle('mic-command', (event, enabled) => {
+  if (!trusted(event) || !micPeer || micPeer.destroyed || typeof enabled !== 'boolean') return false;
+  micPeer.write(JSON.stringify({ type: 'mic-control', enabled }) + '\n');
+  return true;
+});
+ipcMain.handle('camera-command', (event, command, value) => {
   if (!trusted(event) || !cameraPeer || cameraPeer.destroyed) return false;
   const valid = command === 'flip' || (command === 'rotate' && remoteRotation) ||
-    (command === 'quality' && [0, 480, 720, 1080].includes(quality));
+    (command === 'quality' && [0, 480, 720, 1080].includes(value)) ||
+    (command === 'power' && remoteCameraPower && typeof value === 'boolean');
   if (!valid) return false;
-  cameraPeer.write(JSON.stringify({ type: 'camera-control', command, quality }) + '\n');
+  cameraPeer.write(JSON.stringify({ type: 'camera-control', command, quality: value, enabled: command === 'power' ? value : undefined }) + '\n');
   return true;
 });
 app.whenReady().then(() => {

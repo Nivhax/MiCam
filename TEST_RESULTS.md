@@ -116,3 +116,9 @@ Date: 2026-12-31
 - The Android app exposes camera quality and preview rotation. With v17 on both devices, either app can rotate the same preview without restarting the stream. Android remembers quality and rotation for each PC.
 - All 20 automated tests passed, including rotation between camera frame chunks and capability negotiation across reconnect. Windows v17 was packaged and the Android debug APK built offline. SHA-256: E9458BDAF2A3F724D16BA155774AE64574A1FA905B6456851129801E5138AD02.
 - Installed v17 on the TECNO LJ8. In a live hotspot session, tapping Rotate preview on Android changed the Windows orientation. Selecting 720p on the phone changed the live rear-camera preview to 1280 × 720 while Windows stayed paired.
+
+## v19 Windows phone capture controls
+
+- Windows can start and stop the paired phone microphone and camera. Android requires the corresponding permission and MiCam in the foreground for capture to start. Monitor still controls local listening on Windows.
+- All 22 automated tests passed, including permission refusal without disconnect for both capture modes and capability negotiation across reconnect. Windows v19 was packaged.
+- The Android APK built offline. SHA-256: FECA13DFF6F8D3FE56297948CA1104363DB4E3209A6FA438C3572EE8D069C671. The v19 Windows EXE opened, generated a QR, and displayed both new controls.

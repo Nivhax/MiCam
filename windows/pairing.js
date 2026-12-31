@@ -36,7 +36,7 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
   const pin = enablePin ? String(crypto.randomInt(1000000)).padStart(6, '0') : null;
   let pinAttempts = 0;
   let pending = false, stopped = false, pairedName = null, active = null;
-  let peerId = null, cameraControls = false, cameraRotation = false, resumeToken = null, resumeUntil = 0, resumeTimer;
+  let peerId = null, cameraControls = false, cameraRotation = false, cameraPower = false, microphoneControl = false, resumeToken = null, resumeUntil = 0, resumeTimer;
   const sockets = new Set();
 
   function accept(socket, reconnected) {
@@ -56,8 +56,8 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       resumeTimer = setTimeout(() => { stop(); status('Disconnected'); }, 30000);
       status('Connection lost. Waiting for the phone to reconnect');
     });
-    try { connected(socket, onActivity, peerId, cameraControls, cameraRotation); } catch { socket.destroy(); return; }
-    const approval = { type: 'approved', camera, cameraControls, cameraRotation };
+    try { connected(socket, onActivity, peerId, cameraControls, cameraRotation, microphoneControl, cameraPower); } catch { socket.destroy(); return; }
+    const approval = { type: 'approved', camera, cameraControls, cameraRotation, microphoneControl, cameraPower };
     if (deviceId) approval.deviceId = deviceId;
     if (resumeToken) approval.resumeToken = resumeToken.toString('hex');
     socket.write(JSON.stringify(approval) + '\n');
@@ -128,6 +128,8 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       pairedName = name;
       cameraControls = camera && request.cameraControls === true;
       cameraRotation = cameraControls && request.cameraRotation === true;
+      microphoneControl = request.microphoneControl === true;
+      cameraPower = cameraControls && request.cameraPower === true;
       if (typeof request.deviceId === 'string' && deviceIdPattern.test(request.deviceId)) peerId = request.deviceId;
       if (request.reconnect === true) resumeToken = crypto.randomBytes(32);
       secret.fill(0);

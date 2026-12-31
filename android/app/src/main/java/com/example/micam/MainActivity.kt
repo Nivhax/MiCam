@@ -52,6 +52,8 @@ class MainActivity : AppCompatActivity() {
     private var windowsDeviceId: String? = null
     private var cameraSupported = false
     private var cameraControls = false
+    private var cameraPower = false
+    private var cameraPermissionPending = false
     private var cameraQuality = 0
     private val qualityOptions = intArrayOf(0, 480, 720, 1080)
     private var cameraRotationControls = false
@@ -62,6 +64,8 @@ class MainActivity : AppCompatActivity() {
     private var foreground = false
     private var paired = false
     private var mic: MicrophoneStreamer? = null
+    private var micControls = false
+    private var micPermissionPending = false
     private lateinit var micState: TextView
     private lateinit var micButton: Button
     private var speaker: SpeakerReceiver? = null
@@ -97,11 +101,7 @@ class MainActivity : AppCompatActivity() {
         cameraButton = Button(this).apply {
             text = "Start camera"
             isEnabled = false
-            setOnClickListener {
-                if (camera != null) stopCameraAfterDrain()
-                else if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
-                else requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 102)
-            }
+            setOnClickListener { setCameraPower(camera == null && !cameraPermissionPending) }
         }
         layout.addView(cameraButton)
         val qualityRow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
@@ -173,6 +173,28 @@ class MainActivity : AppCompatActivity() {
         speakerButton.text = if (enabled) "Speaker OFF" else "Speaker ON"
     }
 
+    private fun setCameraPower(enabled: Boolean) {
+        if (!paired || !cameraSupported) return
+        if (!enabled) {
+            cameraPermissionPending = false
+            if (camera != null) stopCameraAfterDrain() else sendCameraEvent("camera-stop")
+            return
+        }
+        if (!foreground) { sendCameraEvent("camera-request-error", "foreground"); return }
+        if (camera != null || cameraPermissionPending) return
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            cameraPermissionPending = true
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 102)
+            return
+        }
+        startCamera()
+    }
+
+    private fun sendCameraEvent(type: String, reason: String? = null) {
+        if (!cameraPower) return
+        sendControlEvent(type, reason)
+    }
+
     @Suppress("DEPRECATION")
     private fun startCamera() {
         if (!foreground || !paired || !cameraSupported || camera != null) return
@@ -188,6 +210,12 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 if (camera === stream) {
                     cameraState.text = message
+                    if (message == "Camera unavailable" || message == "Camera stream interrupted") {
+                        stopCamera()
+                        cameraButton.isEnabled = paired && cameraSupported
+                        cameraState.text = message
+                        sendCameraEvent("camera-request-error", "capture")
+                    }
                 }
             }
         }
@@ -229,9 +257,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetMedia() {
+        micControls = false
+        micPermissionPending = false
         windowsDeviceId = null
         cameraSupported = false
         cameraControls = false
+        cameraPower = false
+        cameraPermissionPending = false
         cameraRotationControls = false
         qualitySpinner.isEnabled = false
         cameraQuality = 0
@@ -243,12 +275,47 @@ class MainActivity : AppCompatActivity() {
         micState.text = "Microphone OFF"; micButton.text = "Microphone ON"; micButton.isEnabled = false
     }
     private fun toggleMicrophone() {
-        if (mic != null) { mic?.stop(); micState.text = "Stopping microphone..."; micButton.isEnabled = false; return }
+        setMicrophone(mic == null && !micPermissionPending)
+    }
+
+    private fun setMicrophone(enabled: Boolean) {
         if (!paired) return
+        if (!enabled) {
+            micPermissionPending = false
+            val stream = mic
+            if (stream == null) {
+                sendMicEvent("mic-stop")
+            } else {
+                micButton.isEnabled = false
+                micState.text = "Stopping microphone..."
+                stream.stop()
+            }
+            return
+        }
+        if (!foreground) {
+            sendMicEvent("mic-request-error", "foreground")
+            return
+        }
+        if (mic != null || micPermissionPending) return
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 101); return
+            micPermissionPending = true
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 101)
+            return
         }
         startMicrophone()
+    }
+
+    private fun sendMicEvent(type: String, reason: String? = null) {
+        if (micControls) sendControlEvent(type, reason)
+    }
+
+    private fun sendControlEvent(type: String, reason: String?) {
+        val current = synchronized(lock) { socket } ?: return
+        val message = JSONObject().put("type", type)
+        if (reason != null) message.put("reason", reason)
+        thread(name = "MiCam control status") {
+            if (synchronized(lock) { socket === current }) runCatching { sendSessionMessage(current, message) }
+        }
     }
     private fun startMicrophone() {
         if (!foreground || !paired || mic != null) return
@@ -258,6 +325,7 @@ class MainActivity : AppCompatActivity() {
             if (mic === stream) {
                 mic = null; micState.text = error ?: "Microphone OFF"
                 micButton.text = "Microphone ON"; micButton.isEnabled = paired
+                if (error != null) sendMicEvent("mic-request-error", "capture")
             }
         } }
         mic = stream; micState.text = "Microphone ON (starting)"; micButton.text = "Microphone OFF"
@@ -277,6 +345,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         foreground = false
+        cameraPermissionPending = false
+        micPermissionPending = false
         setSpeaker(false)
         if (mic != null) {
             micButton.isEnabled = false
@@ -306,11 +376,27 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 102) {
-            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startCamera()
-            else cameraState.text = "Camera permission denied"
+            if (!cameraPermissionPending) return
+            cameraPermissionPending = false
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                startCamera()
+            } else {
+                cameraState.text = "Camera permission denied"
+                sendCameraEvent("camera-request-error", "permission")
+            }
             return
         }
-        if (requestCode == 101) { if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && paired) startMicrophone() else micState.text = "Microphone unavailable"; return }
+        if (requestCode == 101) {
+            if (!micPermissionPending) return
+            micPermissionPending = false
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                if (foreground && paired) startMicrophone()
+            } else {
+                micState.text = "Microphone unavailable"
+                sendMicEvent("mic-request-error", "permission")
+            }
+            return
+        }
         if (requestCode == 100) {
             val raw = pendingCode; pendingCode = null
             if (raw != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) openPairing(raw)
@@ -363,7 +449,7 @@ class MainActivity : AppCompatActivity() {
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
-                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId).put("cameraControls", true).put("cameraRotation", true)
+                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId).put("cameraControls", true).put("cameraRotation", true).put("microphoneControl", true).put("cameraPower", true)
                 if (shortPin == null) {
                     val secret = data.getString("secret")
                     require(secret.matches(Regex("[0-9a-f]{64}")))
@@ -417,8 +503,10 @@ class MainActivity : AppCompatActivity() {
                             if (synchronized(lock) { id == epoch && socket === current }) {
                                 paired = true
                                 windowsDeviceId = approval.optString("deviceId").takeIf { deviceIdPattern.matches(it) }
+                                micControls = approval.optBoolean("microphoneControl")
                                 cameraSupported = approval.optBoolean("camera")
                                 cameraControls = approval.optBoolean("cameraControls")
+                                cameraPower = approval.optBoolean("cameraPower")
                                 cameraRotationControls = approval.optBoolean("cameraRotation")
                                 val preferred = windowsDeviceId?.let { settings.getInt("$it.camera_quality", 0) }
                                 cameraQuality = preferred?.takeIf { it in qualityOptions } ?: 0
@@ -444,7 +532,14 @@ class MainActivity : AppCompatActivity() {
                                     }
                                     "{\"type\":\"ping\"}" -> sendSessionMessage(current, JSONObject().put("type", "pong"))
                                     else -> {
-                                        if (line.startsWith("{\"type\":\"camera-control\",")) {
+                                        if (line.startsWith("{\"type\":\"mic-control\",")) {
+                                            val enabled = JSONObject(line).getBoolean("enabled")
+                                            runOnUiThread {
+                                                if (synchronized(lock) { id == epoch && socket === current } && micControls) {
+                                                    setMicrophone(enabled)
+                                                }
+                                            }
+                                        } else if (line.startsWith("{\"type\":\"camera-control\",")) {
                                             val command = JSONObject(line)
                                             runOnUiThread {
                                                 if (synchronized(lock) { id == epoch && socket === current } && cameraControls) {
@@ -452,6 +547,7 @@ class MainActivity : AppCompatActivity() {
                                                         "quality" -> setCameraQuality(command.optInt("quality", -1))
                                                         "flip" -> flipCamera()
                                                         "rotate" -> rotateCamera()
+                                                        "power" -> if (cameraPower) setCameraPower(command.getBoolean("enabled"))
                                                     }
                                                 }
                                             }

@@ -103,7 +103,7 @@ test('an approved phone can reconnect with its session token without another app
     controller = startPairing('127.0.0.1', {
       ready: value => resolve(JSON.parse(Buffer.from(value.slice(7), 'base64url'))),
       approve: async () => { approvals++; return true; },
-      connected: (_socket, _onPong, peer, controls, rotation) => peers.push([peer, controls, rotation]),
+      connected: (_socket, _onPong, peer, controls, rotation, mic, power) => peers.push([peer, controls, rotation, mic, power]),
       deviceId: windowsId,
       camera: true,
       status: value => {
@@ -113,7 +113,7 @@ test('an approved phone can reconnect with its session token without another app
   });
   try {
     const waiting = once(reconnectStates, 'waiting');
-    const initial = JSON.parse(await exchange(code, null, { type: 'pair', secret: code.secret, reconnect: true, deviceId: phoneId, cameraControls: true, cameraRotation: true }));
+    const initial = JSON.parse(await exchange(code, null, { type: 'pair', secret: code.secret, reconnect: true, deviceId: phoneId, cameraControls: true, cameraRotation: true, microphoneControl: true, cameraPower: true }));
     assert.match(initial.resumeToken, /^[0-9a-f]{64}$/);
     await waiting;
     const wrong = initial.resumeToken.replace(/^./, digit => digit === 'a' ? 'b' : 'a');
@@ -123,7 +123,9 @@ test('an approved phone can reconnect with its session token without another app
     assert.equal(recovered.deviceId, windowsId);
     assert.equal(recovered.cameraControls, true);
     assert.equal(recovered.cameraRotation, true);
-    assert.deepEqual(peers, [[phoneId, true, true], [phoneId, true, true]]);
+    assert.equal(recovered.microphoneControl, true);
+    assert.equal(recovered.cameraPower, true);
+    assert.deepEqual(peers, [[phoneId, true, true, true, true], [phoneId, true, true, true, true]]);
     assert.equal(recovered.resumeToken, initial.resumeToken);
     assert.equal(approvals, 1);
   } finally { controller.stop(); }

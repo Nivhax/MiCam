@@ -121,3 +121,21 @@ test('a rotation update can arrive between camera chunks without interrupting th
   assert.equal(events[1][1], 90);
   assert.equal(s.destroyed, false);
 });
+
+test('phone can report a microphone permission refusal without dropping its session', () => {
+  const s = socket(), events = [];
+  attachMicrophone(s, (kind, value) => events.push([kind, value]));
+  s.emit('data', line({ type: 'mic-request-error', reason: 'permission' }));
+  s.emit('data', start + line({ type: 'pcm', data }) + line({ type: 'mic-stop' }));
+  assert.deepEqual(events, [['error', 'permission'], ['start', undefined], ['pcm', data], ['stop', undefined]]);
+  assert.equal(s.destroyed, false);
+});
+
+test('phone can report a camera permission refusal without dropping its session', () => {
+  const s = socket(), events = [];
+  attachMicrophone(s, () => {}, (kind, value) => events.push([kind, value]));
+  s.emit('data', line({ type: 'camera-request-error', reason: 'permission' }));
+  s.emit('data', line({ type: 'camera-start', rotation: 0 }) + line({ type: 'camera-stop' }));
+  assert.deepEqual(events, [['error', 'permission'], ['start', 0], ['stop', undefined]]);
+  assert.equal(s.destroyed, false);
+});

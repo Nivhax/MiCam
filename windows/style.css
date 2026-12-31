@@ -238,5 +238,8 @@ footer { padding-block: 20px; color: var(--muted); font-size: .78rem; }
 .camera-toolbar label { margin: 0 2px 0 0; }
 .camera-toolbar select { width: auto; min-width: 86px; }
 .camera-toolbar select, .camera-toolbar .button { min-height: 34px; }
-.camera-toolbar .button { padding: 5px 9px; }
+.camera-toolbar .button { flex: 0 1 auto; padding: 5px 9px; }
 #monitor[aria-pressed="true"] { color: #8be2be; border-color: #508974; }
+
+.mic-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
+.mic-actions .button-primary { flex: 0 1 auto; }

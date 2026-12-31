@@ -54,8 +54,12 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = nul
       if (msg.type === 'mic-start') {
         if (active || msg.rate !== 16000 || msg.channels !== 1 || msg.format !== 's16le') { fail(); return; }
         active = true; tokens = 64000; last = Date.now(); watch(); onEvent('start');
+      } else if (msg.type === 'mic-request-error') {
+        if (!['foreground', 'permission', 'capture'].includes(msg.reason)) { fail(); return; }
+        onEvent('error', msg.reason);
       } else if (msg.type === 'mic-stop') {
-        endMic();
+        if (active) endMic();
+        else onEvent('stop');
       } else if (msg.type === 'pcm') {
         if (!active || typeof msg.data !== 'string' || msg.data.length > 856 || !/^[A-Za-z0-9+/]*={0,2}$/.test(msg.data)) { fail(); return; }
         const pcm = Buffer.from(msg.data, 'base64');
@@ -73,8 +77,12 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = nul
       } else if (msg.type === 'camera-rotation') {
         if (!cameraActive || ![0, 90, 180, 270].includes(msg.rotation)) { fail(); return; }
         onCamera('rotation', msg.rotation);
+      } else if (msg.type === 'camera-request-error') {
+        if (!['foreground', 'permission', 'capture'].includes(msg.reason)) { fail(); return; }
+        onCamera('error', msg.reason);
       } else if (msg.type === 'camera-stop') {
-        endCamera();
+        if (cameraActive) endCamera();
+        else onCamera('stop');
       } else if (msg.type === 'camera-frame') {
         if (!cameraActive || typeof msg.data !== 'string' || msg.data.length > MAX_LEGACY_CAMERA_DATA ||
             !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(msg.data)) { fail(); return; }

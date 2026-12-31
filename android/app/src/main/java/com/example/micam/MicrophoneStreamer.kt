@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Base64
 import org.json.JSONObject
+import java.io.IOException
 import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 
@@ -45,13 +46,18 @@ class MicrophoneStreamer(private val socket: SSLSocket, private val started: () 
                         sendSessionMessage(socket, JSONObject().put("type", "pcm").put("data", Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP)))
                     }
                 }
+            } catch (_: IOException) {
+                if (running) {
+                    error = "Microphone connection failed"
+                    runCatching { socket.close() }
+                }
             } catch (_: Exception) {
-                if (running) { error = "Microphone or connection failed"; try { socket.close() } catch (_: Exception) {} }
+                if (running) error = "Phone microphone unavailable"
             } finally {
                 running = false
                 synchronized(gate) {
                     try { recorder?.stop() } catch (_: Exception) {}
-                    recorder?.release(); recorder = null
+                    runCatching { recorder?.release() }; recorder = null
                 }
                 if (sentStart) { try { sendSessionMessage(socket, JSONObject().put("type", "mic-stop")) } catch (_: Exception) {} }
                 finished(error)
