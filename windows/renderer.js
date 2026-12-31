@@ -1,5 +1,5 @@
 ﻿'use strict';
-const status = document.querySelector('#status'), code = document.querySelector('#code'), network = document.querySelector('#network');
+const status = document.querySelector('#status'), network = document.querySelector('#network');
 function setConnectionStatus(value) {
   status.textContent = value;
   if (/^(Connected|Reconnected)/.test(value)) status.dataset.state = 'ready';
@@ -8,7 +8,7 @@ function setConnectionStatus(value) {
   else status.dataset.state = 'idle';
 }
 window.miCam.onStatus(setConnectionStatus);
-window.miCam.onCode(value => { code.value = value; });
+let startupPairing = true;
 async function loadInterfaces() {
   const { list, preferred } = await window.miCam.interfaces();
   const selected = network.value;
@@ -21,6 +21,10 @@ async function loadInterfaces() {
   }
   document.querySelector('#start').disabled = !list.length;
   document.querySelector('#refresh').title = list.length ? '' : 'No private IPv4 interface found';
+  if (startupPairing && network.value) {
+    startupPairing = false;
+    document.querySelector('#start').click();
+  }
 }
 document.querySelector('#start').addEventListener('click', async () => { try { if (!network.value) throw new Error('Choose a network'); await window.miCam.start(network.value); } catch (e) { setConnectionStatus('Could not start pairing: ' + e.message); } });
 document.querySelector('#stop').addEventListener('click', async () => { await window.miCam.stop(); });
@@ -83,6 +87,36 @@ const cameraRotate = document.querySelector('#camera-rotate');
 const cameraFlip = document.querySelector('#camera-flip');
 let cameraRotation = 0, localRotation = 0, cameraStarted = false, remoteCameraControls = false;
 let cameraDescription = 'Camera streaming';
+let frameGeneration = 0, pendingFrame = null, decodingFrame = false;
+const bitmapRenderer = cameraFrame.getContext('bitmaprenderer');
+const canvasPainter = bitmapRenderer ? null : cameraFrame.getContext('2d');
+async function paintCameraFrames() {
+  if (decodingFrame) return;
+  decodingFrame = true;
+  try {
+    while (pendingFrame) {
+      const { data, generation } = pendingFrame;
+      pendingFrame = null;
+      let bitmap;
+      try {
+        const bytes = Uint8Array.fromBase64
+          ? Uint8Array.fromBase64(data)
+          : Uint8Array.from(atob(data), character => character.charCodeAt(0));
+        bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+        if (!cameraStarted || generation !== frameGeneration) continue;
+        if (cameraFrame.width !== bitmap.width || cameraFrame.height !== bitmap.height) {
+          cameraFrame.width = bitmap.width;
+          cameraFrame.height = bitmap.height;
+        }
+        if (bitmapRenderer) bitmapRenderer.transferFromImageBitmap(bitmap);
+        else canvasPainter.drawImage(bitmap, 0, 0);
+        cameraPlaceholder.hidden = true;
+        cameraFrame.parentElement.hidden = false;
+        if (cameraStatus.textContent !== cameraDescription) cameraStatus.textContent = cameraDescription;
+      } catch {} finally { bitmap?.close(); }
+    }
+  } finally { decodingFrame = false; }
+}
 function updateCameraTransform() {
   const rotation = (cameraRotation + localRotation) % 360;
   cameraFrame.style.transform = 'rotate(' + rotation + 'deg)';
@@ -115,6 +149,8 @@ cameraRotate.addEventListener('click', () => {
 });
 window.miCam.onCamera(({ kind, data }) => {
   if (kind === 'start') {
+    frameGeneration++;
+    pendingFrame = null;
     cameraStarted = true;
     cameraRotation = typeof data === 'number' ? data : data.rotation;
     if (typeof data === 'object') {
@@ -124,17 +160,16 @@ window.miCam.onCamera(({ kind, data }) => {
       cameraDescription = 'Camera streaming';
     }
     updateCameraControls();
+    updateCameraTransform();
     cameraStatus.textContent = 'Waiting for camera frames';
   } else if (kind === 'frame') {
-    updateCameraTransform();
-    cameraFrame.src = 'data:image/jpeg;base64,' + data;
-    cameraPlaceholder.hidden = true;
-    cameraFrame.parentElement.hidden = false;
-    if (cameraStatus.textContent !== cameraDescription) cameraStatus.textContent = cameraDescription;
+    pendingFrame = { data, generation: frameGeneration };
+    paintCameraFrames();
   } else if (kind === 'stop') {
+    frameGeneration++;
+    pendingFrame = null;
     cameraStarted = false;
     updateCameraControls();
-    cameraFrame.removeAttribute('src');
     cameraFrame.parentElement.hidden = true;
     cameraPlaceholder.hidden = false;
     cameraStatus.textContent = 'Camera off';

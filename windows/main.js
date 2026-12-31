@@ -14,7 +14,6 @@ function clearPairingDisplay() {
   pairingDisplay++;
   stopDiscovery?.();
   stopDiscovery = null;
-  send('code', '');
   send('pairing-options', {});
 }
 function interfaces() {
@@ -38,13 +37,12 @@ ipcMain.handle('start', (event, host) => {
     camera: true,
     enablePin: true,
     deviceId: settings?.deviceId,
-    ready: async (code, endpoint) => {
+    ready: async (_code, endpoint) => {
       if (id !== generation) return;
       const display = pairingDisplay;
-      send('code', code);
       send('status', 'Waiting for a phone');
       let qr;
-      try { qr = await QRCode.toDataURL(code, { width: 320, errorCorrectionLevel: 'M' }); } catch {}
+      try { qr = await QRCode.toDataURL(endpoint.qr, { width: 384, errorCorrectionLevel: 'M', margin: 4 }); } catch {}
       if (id !== generation || display !== pairingDisplay) return;
       send('pairing-options', { qr });
       stopDiscovery = advertise(endpoint, available => {

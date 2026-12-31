@@ -127,3 +127,28 @@ test('an approved phone can reconnect with its session token without another app
     assert.equal(approvals, 1);
   } finally { controller.stop(); }
 });
+
+test('compact QR carries the full TLS pin and pairing secret', async () => {
+  let controller;
+  const { legacy, qr } = await new Promise(resolve => {
+    controller = startPairing('127.0.0.1', {
+      ready: (code, endpoint) => resolve({
+        legacy: JSON.parse(Buffer.from(code.slice(7), 'base64url')),
+        qr: endpoint.qr
+      }),
+      approve: async () => true, status: () => {}
+    }, true);
+  });
+  try {
+    assert.match(qr, /^MiCam2:[A-Za-z0-9_-]{94}$/);
+    const payload = Buffer.from(qr.slice(7), 'base64url');
+    const decoded = {
+      host: Array.from(payload.subarray(0, 4)).join('.'),
+      port: payload.readUInt16BE(4),
+      fp: payload.subarray(6, 38).toString('hex'),
+      secret: payload.subarray(38).toString('hex')
+    };
+    assert.deepEqual(decoded, { host: legacy.host, port: legacy.port, fp: legacy.fp, secret: legacy.secret });
+    assert.match(await exchange(decoded, decoded.secret), /approved/);
+  } finally { controller.stop(); }
+});

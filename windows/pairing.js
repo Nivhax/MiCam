@@ -22,6 +22,14 @@ function identity() {
   const fp = new crypto.X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase();
   return { cert: pem, key: forge.pki.privateKeyToPem(keys.privateKey), fp };
 }
+function compactCode(host, port, fingerprint, secret) {
+  const payload = Buffer.alloc(70);
+  payload.set(host.split('.').map(Number));
+  payload.writeUInt16BE(port, 4);
+  Buffer.from(fingerprint, 'hex').copy(payload, 6);
+  secret.copy(payload, 38);
+  return 'MiCam2:' + payload.toString('base64url');
+}
 function startPairing(host, { ready, approve, status, camera = false, enablePin = false, deviceId = null, connected = () => {} }, allowLoopback = false) {
   if (!isPrivateIPv4(host) && !(allowLoopback && host === '127.0.0.1')) throw new Error('Select a private IPv4 interface');
   const id = identity(), secret = crypto.randomBytes(32), expires = Date.now() + 120000;
@@ -133,7 +141,7 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
     if (stopped) return;
     const code = { host, port: server.address().port, fp: id.fp, secret: secret.toString('hex'), expires };
     ready('MiCam1:' + Buffer.from(JSON.stringify(code)).toString('base64url'), {
-      host, port: code.port, fingerprint: id.fp, pin
+      host, port: code.port, fingerprint: id.fp, pin, qr: compactCode(host, code.port, id.fp, secret)
     });
   });
   const timer = setTimeout(() => { stop(); status('Pairing code expired'); }, 120000);

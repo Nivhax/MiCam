@@ -103,3 +103,10 @@ Date: 2026-12-31
 - Reproduced a disconnect with Base64 camera data encoded as Android JSON. Escaped slashes enlarged the message on the wire even though its decoded payload was within limits.
 - The Windows receiver now allows for escaping while keeping the original decoded camera payload limits. All 18 Windows automated tests passed. The packaged v15 EXE opened and generated a pairing QR. The v14 Android APK is compatible.
 - In the TECNO hotspot check, Windows displayed live rear-camera frames at 1280 × 720 and 1920 × 1080 while connected. The longer observation check did not complete.
+
+## v16 pairing and camera update
+
+- The Windows EXE opens the QR automatically when a private interface is available. The Android input accepts six digits, and the Windows full-code field is gone. QR payload is 101 characters and retains the TLS fingerprint and full pairing secret. It is displayed larger with black modules on white. Red shading is outside the Android scan square and behind the Windows workspace.
+- Auto prioritizes 480p. Camera sends at most one encoded frame in flight, paces Auto based on recent send time, and drops stale work. Windows decodes JPEG frames to a canvas and keeps only the newest pending frame. The camera still uses JPEG.
+- All 19 automated tests passed, including compact QR pairing. Windows v16 was packaged. The Android APK built offline with SHA-256 116E8BC5487FCB74FFDA5F3719F21AB5C631CB190372093C72F3020A4BBB9285.
+- Installed v16 on the TECNO LJ8. Windows displayed its QR on launch, without a full-code field. During live hotspot checks, the front 1080p preview rendered 41 frames in 10 seconds and the rear Auto 800 × 480 preview rendered 57 frames in eight seconds. Windows stayed connected during both measurement windows.

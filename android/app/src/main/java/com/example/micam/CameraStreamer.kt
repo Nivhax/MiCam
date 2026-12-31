@@ -12,6 +12,8 @@ import android.os.SystemClock
 import android.util.Base64
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLSocket
 
 @Suppress("DEPRECATION")
@@ -29,7 +31,10 @@ class CameraStreamer(
     private var texture: SurfaceTexture? = null
     private var streaming = false
     private var quality = initialQuality
-    private var autoHeight = 720
+    private val sender = Executors.newSingleThreadExecutor()
+    private val sending = AtomicBoolean()
+    @Volatile private var generation = 0
+    @Volatile private var sendDuration = 0L
     private var facing = if (useFrontCamera) Camera.CameraInfo.CAMERA_FACING_FRONT else Camera.CameraInfo.CAMERA_FACING_BACK
     @Volatile private var stopped = false
 
@@ -39,7 +44,6 @@ class CameraStreamer(
         handler.post {
             if (!stopped && quality != value) {
                 quality = value
-                autoHeight = 720
                 open()
             }
         }
@@ -59,6 +63,7 @@ class CameraStreamer(
         stopped = true
         handler.post {
             close()
+            sender.shutdown()
             thread.quitSafely()
             onStopped()
         }
@@ -78,7 +83,7 @@ class CameraStreamer(
             camera = device
             val parameters = device.parameters
             val sizes = parameters.supportedPreviewSizes
-            val height = if (!advanced) 480 else if (quality == 0) autoHeight else quality
+            val height = if (!advanced || quality == 0) 480 else quality
             val width = if (!advanced) 640 else when (height) {
                 1080 -> 1920
                 720 -> 1280
@@ -97,30 +102,59 @@ class CameraStreamer(
             val rect = Rect(0, 0, size.width, size.height)
             val jpeg = ByteArrayOutputStream(24 * 1024)
             val interval = when {
-                size.height > 720 -> 500
-                size.height > 480 -> 333
-                else -> 250
+                !advanced -> 250
+                size.height > 720 -> 200
+                size.height > 480 -> 125
+                else -> 83
             }
+            val limit = when {
+                !advanced -> 32768
+                size.height > 720 -> 144 * 1024
+                size.height > 480 -> 100 * 1024
+                else -> 52 * 1024
+            }
+            val levels = if (advanced) intArrayOf(62, 39, 23) else intArrayOf(45)
+            val current = generation
+            sendDuration = 0L
             var lastFrame = 0L
-            var slowFrames = 0
             device.setPreviewCallbackWithBuffer { bytes, source ->
-                try {
-                    val now = SystemClock.elapsedRealtime()
-                    if (!stopped && now - lastFrame >= interval) {
-                        lastFrame = now
-                        val frame = YuvImage(bytes, ImageFormat.NV21, size.width, size.height, null)
-                        val sent = sendFrame(frame, rect, jpeg)
-                        val slow = !sent || SystemClock.elapsedRealtime() - now > 180
-                        slowFrames = if (slow) slowFrames + 1 else 0
-                        if (advanced && quality == 0 && autoHeight > 480 && slowFrames >= 3) {
-                            autoHeight = 480
-                            handler.post { if (!stopped && camera === source) open() }
+                if (!stopped && generation == current && camera === source) {
+                    try {
+                        val now = SystemClock.elapsedRealtime()
+                        val pacing = if (quality == 0) maxOf(interval.toLong(), sendDuration + 20) else interval.toLong()
+                        if (now - lastFrame >= pacing && sending.compareAndSet(false, true)) {
+                            lastFrame = now
+                            val frame = YuvImage(bytes, ImageFormat.NV21, size.width, size.height, null)
+                            val encoded = encodeFrame(frame, rect, jpeg, limit, levels)
+                            if (encoded == null) {
+                                sending.set(false)
+                            } else {
+                                sender.execute {
+                                    val startedAt = SystemClock.elapsedRealtime()
+                                    try {
+                                        writeFrame(encoded, current)
+                                        if (generation == current) {
+                                            sendDuration = (sendDuration * 3 + SystemClock.elapsedRealtime() - startedAt) / 4
+                                        }
+                                    } catch (_: Exception) {
+                                        handler.post {
+                                            if (generation == current && !stopped) {
+                                                close()
+                                                status("Camera stream interrupted")
+                                            }
+                                        }
+                                    } finally {
+                                        sending.set(false)
+                                    }
+                                }
+                            }
                         }
+                        if (!stopped && generation == current) source.addCallbackBuffer(bytes)
+                    } catch (_: Exception) {
+                        sending.set(false)
+                        close()
+                        status("Camera stream interrupted")
                     }
-                    if (!stopped && camera === source) source.addCallbackBuffer(bytes)
-                } catch (_: Exception) {
-                    close()
-                    status("Camera stream interrupted")
                 }
             }
             repeat(2) { device.addCallbackBuffer(ByteArray(size.width * size.height * 3 / 2)) }
@@ -136,31 +170,41 @@ class CameraStreamer(
         }
     }
 
-    private fun sendFrame(frame: YuvImage, rect: Rect, jpeg: ByteArrayOutputStream): Boolean {
-        val limit = if (advanced) 192 * 1024 else 32768
-        val compression = if (advanced) listOf(65, 42, 25) else listOf(45)
-        for (level in compression) {
-            if (stopped) return false
+    private fun encodeFrame(
+        frame: YuvImage, rect: Rect, jpeg: ByteArrayOutputStream, limit: Int, levels: IntArray
+    ): String? {
+        for (level in levels) {
+            if (stopped) return null
             jpeg.reset()
-            if (!frame.compressToJpeg(rect, level, jpeg) || jpeg.size() > limit) continue
-            val encoded = Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
-            if (!advanced) {
-                sendSessionMessage(socket, JSONObject().put("type", "camera-frame").put("data", encoded))
-            } else {
-                for (offset in encoded.indices step 12288) {
-                    if (stopped) return false
-                    val end = minOf(offset + 12288, encoded.length)
-                    sendSessionMessage(socket, JSONObject().put("type", "camera-chunk")
-                        .put("index", offset / 12288).put("last", end == encoded.length)
-                        .put("data", encoded.substring(offset, end)))
-                }
+            if (frame.compressToJpeg(rect, level, jpeg) && jpeg.size() <= limit) {
+                return Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP)
             }
-            return true
         }
-        return false
+        return null
+    }
+
+    private fun writeFrame(encoded: String, current: Int) {
+        if (!advanced) {
+            writeCameraMessage(current, JSONObject().put("type", "camera-frame").put("data", encoded))
+            return
+        }
+        for (offset in encoded.indices step 12288) {
+            val end = minOf(offset + 12288, encoded.length)
+            val message = JSONObject().put("type", "camera-chunk")
+                .put("index", offset / 12288).put("last", end == encoded.length)
+                .put("data", encoded.substring(offset, end))
+            if (!writeCameraMessage(current, message)) return
+        }
+    }
+
+    private fun writeCameraMessage(current: Int, message: JSONObject): Boolean = synchronized(socket) {
+        if (stopped || generation != current) return@synchronized false
+        sendSessionMessage(socket, message)
+        true
     }
 
     private fun close() {
+        generation++
         val device = camera
         camera = null
         if (device != null) {

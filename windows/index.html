@@ -50,11 +50,6 @@
         <p>Approve the request on this PC. The code expires after two minutes.</p>
       </div>
 
-      <details class="full-code">
-        <summary>Full pairing code</summary>
-        <label for="code">Copy and paste into MiCam</label>
-        <textarea id="code" readonly rows="4" spellcheck="false"></textarea>
-      </details>
     </section>
 
     <div class="media-controls">
@@ -80,7 +75,7 @@
             <p>Start the camera on your phone</p>
           </div>
           <div class="camera-preview" hidden>
-            <img id="camera-frame" alt="Live phone camera preview">
+            <canvas id="camera-frame" role="img" aria-label="Live phone camera preview"></canvas>
           </div>
         </div>
       </section>

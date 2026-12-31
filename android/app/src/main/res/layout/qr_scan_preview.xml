@@ -12,6 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         app:zxing_viewfinder_laser_visibility="false"
+        app:zxing_viewfinder_mask="#A3230B15"
         app:zxing_possible_result_points="@android:color/transparent" />
 
     <TextView

@@ -1,6 +1,7 @@
 package com.example.micam
 import android.os.Bundle
 import android.text.InputType
+import android.text.InputFilter
 import android.util.Base64
 import android.view.ViewGroup
 import android.widget.Button
@@ -34,7 +35,7 @@ class MainActivity : AppCompatActivity() {
     private val scanPairing = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents
         if (raw != null) {
-            if (raw.startsWith("MiCam1:")) requestPair(raw)
+            if (raw.startsWith("MiCam1:") || raw.startsWith("MiCam2:")) requestPair(raw)
             else status.text = "That QR code is not a MiCam pairing code"
         }
     }
@@ -69,7 +70,7 @@ class MainActivity : AppCompatActivity() {
         status = TextView(this).apply { text = "Disconnected"; textSize = 18f }
         layout.addView(status)
         layout.addView(TextView(this).apply { text = "Scan the Windows QR code or enter the six-digit code." })
-        code = EditText(this).apply { hint = "Six-digit code or full pairing code"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; minLines = 1; maxLines = 3 }
+        code = EditText(this).apply { hint = "Six-digit code"; inputType = InputType.TYPE_CLASS_NUMBER; filters = arrayOf(InputFilter.LengthFilter(6)); setSingleLine(true) }
         layout.addView(code, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         layout.addView(Button(this).apply {
             text = "Scan QR code"
@@ -267,7 +268,7 @@ class MainActivity : AppCompatActivity() {
     private fun openPairing(raw: String) {
         when {
             raw.matches(Regex("[0-9]{6}")) -> connectWithPin(raw)
-            raw.startsWith("MiCam1:") -> connect(raw)
+            raw.startsWith("MiCam1:") || raw.startsWith("MiCam2:") -> connect(raw)
             else -> status.text = "Enter six digits or scan the MiCam QR code"
         }
     }
@@ -305,10 +306,7 @@ class MainActivity : AppCompatActivity() {
         status.text = "Connecting..."
         thread(name = "MiCam pairing") {
             try {
-                val data = endpoint ?: run {
-                    require(raw.startsWith("MiCam1:") && raw.length <= 3000)
-                    JSONObject(String(Base64.decode(raw.substring(7), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8))
-                }
+                val data = endpoint ?: decodePairingQr(raw)
                 val host = data.getString("host")
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
@@ -438,6 +436,24 @@ class MainActivity : AppCompatActivity() {
             }
         }
         return receiver
+    }
+
+    private fun decodePairingQr(raw: String): JSONObject {
+        require(raw.length <= 3000)
+        val flags = Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING
+        if (raw.startsWith("MiCam1:")) {
+            return JSONObject(String(Base64.decode(raw.substring(7), flags), Charsets.UTF_8))
+        }
+        require(raw.startsWith("MiCam2:") && raw.length == 101)
+        val data = Base64.decode(raw.substring(7), flags)
+        require(data.size == 70)
+        fun unsigned(index: Int) = data[index].toInt() and 255
+        fun hex(start: Int) = (start until start + 32).joinToString("") { "%02x".format(unsigned(it)) }
+        return JSONObject()
+            .put("host", (0..3).joinToString(".") { unsigned(it).toString() })
+            .put("port", (unsigned(4) shl 8) or unsigned(5))
+            .put("fp", hex(6))
+            .put("secret", hex(38))
     }
 
     private fun readSessionLine(reader: BufferedReader): String {

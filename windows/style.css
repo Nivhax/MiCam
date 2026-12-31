@@ -16,7 +16,12 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-width: 320px; }
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 4% 16%, #321722 0, transparent 53%), #0e1422;
+}
 h1, h2, p, dl, dd { margin: 0; }
 h2 { font-size: 1.09rem; font-weight: 680; letter-spacing: -.015em; }
 p { line-height: 1.5; color: var(--muted); font-size: .88rem; }
@@ -118,27 +123,19 @@ label {
 
 .network-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 
-select, textarea, .button {
+select, .button {
   font: inherit;
   min-height: 41px;
   border: 1px solid var(--border);
   border-radius: 9px;
 }
 
-select, textarea {
+select {
   width: 100%;
   min-width: 0;
   padding: 8px 10px;
   background: var(--canvas);
   color: inherit;
-}
-
-textarea {
-  box-sizing: border-box;
-  resize: vertical;
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: .8rem;
-  overflow-wrap: anywhere;
 }
 
 .button {
@@ -159,7 +156,7 @@ textarea {
 .button-quiet { background: transparent; color: var(--muted); }
 .button-outline { background: #202b42; color: #e6edff; }
 .button-icon { width: 42px; font-size: 1.25rem; padding: 0; }
-.button:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+.button:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
@@ -167,15 +164,12 @@ textarea {
 .connection-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .pairing-options { display: grid; gap: 14px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--border); }
 .qr-block { display: grid; justify-items: center; gap: 9px; text-align: center; }
-#pairing-qr { display: block; width: min(214px, 100%); height: auto; border-radius: 8px; background: white; }
+#pairing-qr { display: block; width: min(286px, 100%); height: auto; border-radius: 8px; background: white; }
 .pin-details { display: grid; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; }
 .pin-details > div { display: grid; gap: 5px; padding: 9px 12px; background: var(--canvas); }
 .pin-details dt { color: var(--muted); font-size: .78rem; }
 .pin-details dd { font: 600 .92rem/1.5 "Cascadia Mono", Consolas, monospace; overflow-wrap: anywhere; }
 #pairing-pin { color: var(--accent-pressed); letter-spacing: .15em; font-size: 1.28rem; }
-.full-code { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
-.full-code summary { color: var(--muted); font-size: .82rem; cursor: pointer; }
-.full-code label { margin-top: 10px; }
 
 .media-controls { display: grid; gap: 16px; min-width: 0; }
 .camera-panel { display: grid; gap: 15px; }
@@ -205,8 +199,8 @@ textarea {
 
 .camera-symbol::before { content: ""; width: 15px; aspect-ratio: 1; border: 2px solid currentColor; border-radius: 50%; }
 .camera-preview { display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; }
-.camera-preview img { width: 100%; height: 100%; object-fit: contain; }
-.camera-preview img.quarter-turn { width: 56%; }
+.camera-preview canvas { width: 100%; height: 100%; object-fit: contain; }
+.camera-preview canvas.quarter-turn { width: 56%; }
 .audio-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .audio-panel { display: flex; flex-direction: column; }
 .audio-panel h2 + p { margin-top: 6px; }

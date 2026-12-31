@@ -17,7 +17,7 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = nul
   let cameraActive = false, lastFrame = 0, chunks = [];
   function showFrame(data) {
     const now = Date.now();
-    if (now - lastFrame >= 100) { lastFrame = now; onCamera('frame', data); }
+    if (now - lastFrame >= 60) { lastFrame = now; onCamera('frame', data); }
   }
   function endCamera() {
     if (cameraActive) onCamera('stop');
