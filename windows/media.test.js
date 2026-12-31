@@ -89,3 +89,22 @@ test('coalesced HD camera data keeps the session alive when individual messages 
   assert.equal(activity, lines.length);
   assert.equal(s.destroyed, false);
 });
+
+test('Android JSON slash escaping does not disconnect a streaming phone', () => {
+  const s = socket(), camera = [];
+  attachMicrophone(s, () => {}, (kind, value) => camera.push([kind, value]));
+  const jpeg = Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(12000, 255)]).toString('base64');
+  const androidLine = message => line(message).replaceAll('/', '\\/');
+  s.emit('data', line({ type: 'camera-start', rotation: 0 }));
+  for (let offset = 0; offset < jpeg.length; offset += 12288) {
+    const end = Math.min(offset + 12288, jpeg.length);
+    const packet = androidLine({ type: 'camera-chunk', index: offset / 12288, last: end === jpeg.length, data: jpeg.slice(offset, end) });
+    const middle = Math.floor(packet.length * 0.7);
+    s.emit('data', packet.slice(0, middle));
+    s.emit('data', packet.slice(middle));
+  }
+  assert.equal(camera.length, 2);
+  assert.equal(camera[1][0], 'frame');
+  assert.ok(camera[1][1] === jpeg);
+  assert.equal(s.destroyed, false);
+});

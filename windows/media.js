@@ -1,6 +1,6 @@
 ﻿'use strict';
 const MAX_LINE = 2048;
-const MAX_CAMERA_LINE = 44000;
+const MAX_LEGACY_CAMERA_DATA = 43692;
 const CAMERA_PREFIX = '{"type":"camera-frame",';
 const CHUNK_PREFIX = '{"type":"camera-chunk",';
 const CHUNK_SIZE = 12288;
@@ -8,8 +8,9 @@ const MAX_CHUNKS = 22;
 const JPEG_PREFIX = /^\/9j\//;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 function lineLimit(input) {
-  if (input.startsWith(CAMERA_PREFIX)) return MAX_CAMERA_LINE;
-  if (input.startsWith(CHUNK_PREFIX)) return CHUNK_SIZE + 128;
+  // Android's JSON serializer can escape every slash in a Base64 payload.
+  if (input.startsWith(CAMERA_PREFIX)) return 2 * MAX_LEGACY_CAMERA_DATA + 128;
+  if (input.startsWith(CHUNK_PREFIX)) return 2 * CHUNK_SIZE + 128;
   return MAX_LINE;
 }
 function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = null) {
@@ -72,7 +73,7 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = nul
       } else if (msg.type === 'camera-stop') {
         endCamera();
       } else if (msg.type === 'camera-frame') {
-        if (!cameraActive || typeof msg.data !== 'string' || msg.data.length > 43692 ||
+        if (!cameraActive || typeof msg.data !== 'string' || msg.data.length > MAX_LEGACY_CAMERA_DATA ||
             !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(msg.data)) { fail(); return; }
         showFrame(msg.data);
       } else if (msg.type === 'camera-chunk') {

@@ -97,3 +97,9 @@ Date: 2026-12-31
 - A regression test reproduced a desktop disconnect when Windows received a batch of valid HD camera messages larger than 64 KiB. The receiver now applies limits to individual messages and tracks valid media traffic as connection activity.
 - Android stops media when the activity goes into the background but keeps the paired socket while the activity exists. All 17 automated tests passed. Android debug APK built offline with SHA-256 7D971CBEA253949574DB24704E5F8E9241E5BAC9D3647B2634D7C68F9F6AB049.
 - Windows v14 opened, generated a QR code, and had no Restore button. The TECNO was unavailable over USB, so the reported disconnect was not retested on the phone.
+
+## v15 camera disconnect fix
+
+- Reproduced a disconnect with Base64 camera data encoded as Android JSON. Escaped slashes enlarged the message on the wire even though its decoded payload was within limits.
+- The Windows receiver now allows for escaping while keeping the original decoded camera payload limits. All 18 Windows automated tests passed. The packaged v15 EXE opened and generated a pairing QR. The v14 Android APK is compatible.
+- In the TECNO hotspot check, Windows displayed live rear-camera frames at 1280 × 720 and 1920 × 1080 while connected. The longer observation check did not complete.
