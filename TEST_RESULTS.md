@@ -47,4 +47,4 @@ Date: 2026-12-31
 - Added opt-in JPEG camera preview on Windows and a front/rear switch on Android. Capture uses up to four frames per second. Both apps must support the camera capability.
 - Android debug APK built offline and installed on the TECNO LJ8. SHA-256: 2BED36E24F1DF5675760F3F4F92E2077A6D8166D4DB2801233400394879E39C7.
 - The Windows v7 EXE launched and rendered the camera controls. All 11 automated tests passed, including interleaved camera and microphone frames and camera cleanup on disconnect.
-- Physical hotspot pairing, microphone audibility, camera preview and front/rear switching still need verification. QR pairing, automatic reconnection, and Windows virtual devices remain pending.
+- Windows confirmed that the TECNO LJ8 paired over the phone hotspot after the code was entered via USB. The tester reported that the v7 features worked. Individual audio quality, audibility, latency, camera switching and other network topologies were not separately logged. QR pairing, automatic reconnection, and Windows virtual devices remain pending.
