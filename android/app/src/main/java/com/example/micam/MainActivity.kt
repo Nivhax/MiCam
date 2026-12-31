@@ -24,6 +24,10 @@ class MainActivity : AppCompatActivity() {
     private var socket: SSLSocket? = null
     private lateinit var status: TextView
     private lateinit var code: EditText
+    private var paired = false
+    private var mic: MicrophoneStreamer? = null
+    private lateinit var micState: TextView
+    private lateinit var micButton: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
@@ -35,16 +39,44 @@ class MainActivity : AppCompatActivity() {
         layout.addView(code, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         layout.addView(Button(this).apply { text = "Connect"; setOnClickListener { requestPair(code.text.toString().trim()) } })
         layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
-        layout.addView(TextView(this).apply { text = "Pairing only. Audio, camera, QR scanning and reconnect are not implemented yet." })
+        micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
+        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton)
+        layout.addView(TextView(this).apply { text = "Experimental microphone streaming. Camera, speaker, QR scanning and reconnect are not implemented yet." })
         setContentView(ScrollView(this).apply { addView(layout) })
+    }
+    private fun resetMicrophone() {
+        paired = false; mic?.stop(); mic = null
+        micState.text = "Microphone OFF"; micButton.text = "Microphone ON"; micButton.isEnabled = false
+    }
+    private fun toggleMicrophone() {
+        if (mic != null) { mic?.stop(); micState.text = "Stopping microphone..."; micButton.isEnabled = false; return }
+        if (!paired) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 101); return
+        }
+        startMicrophone()
+    }
+    private fun startMicrophone() {
+        if (!paired || mic != null) return
+        val active = synchronized(lock) { socket } ?: return
+        lateinit var stream: MicrophoneStreamer
+        stream = MicrophoneStreamer(active, { runOnUiThread { if (mic === stream && paired && micButton.isEnabled) micState.text = "Microphone ON" } }) { error -> runOnUiThread {
+            if (mic === stream) {
+                mic = null; micState.text = error ?: "Microphone OFF"
+                micButton.text = "Microphone ON"; micButton.isEnabled = paired
+            }
+        } }
+        mic = stream; micState.text = "Microphone ON (starting)"; micButton.text = "Microphone OFF"
+        stream.start()
     }
     private fun report(id: Int, value: String) { runOnUiThread { if (synchronized(lock) { id == epoch }) status.text = value } }
     private fun disconnect() {
+        resetMicrophone()
         val old = synchronized(lock) { epoch++; val s = socket; socket = null; s }
         try { old?.close() } catch (_: Exception) {}
         status.text = "Disconnected"
     }
-    override fun onDestroy() { disconnect(); super.onDestroy() }
+    override fun onStop() { disconnect(); super.onStop() }
     private fun privateIp(host: String): Boolean {
         val parts = host.split('.')
         if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { c -> c !in '0'..'9' } }) return false
@@ -60,6 +92,7 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) { if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && paired) startMicrophone() else micState.text = "Microphone unavailable"; return }
         if (requestCode == 100) {
             val raw = pendingCode; pendingCode = null
             if (raw != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) connect(raw)
@@ -98,11 +131,11 @@ class MainActivity : AppCompatActivity() {
                 report(id, "Waiting for approval on Windows")
                 val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
                 require(JSONObject(reader.readLine() ?: "").optString("type") == "approved")
-                current.soTimeout = 0; report(id, "Paired - no media streaming")
+                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; micButton.isEnabled = true; status.text = "Paired" } }
                 while (reader.read() != -1) {}
                 report(id, "Disconnected")
             } catch (_: Exception) { report(id, "Pairing failed or disconnected. Check the code and network.") }
-            finally { try { s?.close() } catch (_: Exception) {}; synchronized(lock) { if (id == epoch) socket = null } }
+            finally { try { s?.close() } catch (_: Exception) {}; synchronized(lock) { if (id == epoch) socket = null }; runOnUiThread { if (synchronized(lock) { id == epoch }) resetMicrophone() } }
         }
     }
 }

@@ -21,7 +21,7 @@ function identity() {
   const fp = new crypto.X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase();
   return { cert: pem, key: forge.pki.privateKeyToPem(keys.privateKey), fp };
 }
-function startPairing(host, { ready, approve, status }, allowLoopback = false) {
+function startPairing(host, { ready, approve, status, connected = () => {} }, allowLoopback = false) {
   if (!isPrivateIPv4(host) && !(allowLoopback && host === '127.0.0.1')) throw new Error('Select a private IPv4 interface');
   const id = identity(), secret = crypto.randomBytes(32), expires = Date.now() + 120000;
   let used = false, pending = false, stopped = false;
@@ -53,7 +53,8 @@ function startPairing(host, { ready, approve, status }, allowLoopback = false) {
       try { ok = await approve(name); } catch {}
       if (!ok || stopped || socket.destroyed || Date.now() > expires) { socket.destroy(); return; }
       used = true; secret.fill(0); socket.setTimeout(0); socket.once('close', () => status('Disconnected'));
-      socket.write(JSON.stringify({ type: 'approved' }) + '\n');
+      try { connected(socket); } catch { socket.destroy(); return; }
+    socket.write(JSON.stringify({ type: 'approved' }) + '\n');
       status('Connected to ' + name);
     };
     socket.on('data', onData);

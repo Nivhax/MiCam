@@ -1,3 +1,18 @@
+# Test results - experimental microphone prototype
+Date: 2026-12-31
+## Passed locally
+- Android debug build succeeded; APK Signature Scheme v2 verified. AAPT: com.example.micam, min SDK 24, target SDK 37, INTERNET, RECORD_AUDIO and ACCESS_LOCAL_NETWORK.
+- Windows loopback tests: 9 passed, 0 failed, including approval, replay, pin mismatch, cancellation, framing, rate limits and synthetic PCM over TLS. This does not verify Android capture or audible output.
+- Windows v4 package launched; monitor toggle, code generation and Disconnect were smoke-tested without a phone. Audible media was not verified. The firewall prompt was cancelled.
+## Outstanding
+No physical phone was attached. The x86_64 emulator could not start without hardware acceleration, and software CPU emulation was unsupported. Phone pairing, permission behavior, audio capture/playback, latency, interruptions, disconnect and all three network topologies still require device tests. LAN access may be blocked by the cancelled firewall prompt.
+Camera, switching, Windows-to-phone audio, combined modes, persistent pairing, automatic reconnect, virtual devices, Bluetooth and Gemini remain unimplemented. Meeting-app compatibility is not claimed. Security has not been independently audited.
+
+APK: android/app/build/outputs/apk/debug/app-debug.apk; 6249699 bytes; SHA-256 736BF74B916A7D164C0C0694D31051B744B22FE42CEBE24058287EDE3F85E906.
+
+## Historical pairing-only snapshot (superseded)
+The earlier APK at the same path was overwritten; its hash and feature status below are historical.
+
 # Test results - pairing prototype
 Date: 2026-12-31
 
