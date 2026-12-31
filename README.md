@@ -4,6 +4,10 @@
 
 MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The development builds support Android microphone monitoring on Windows, Windows system audio playback on Android, and an experimental phone camera preview on Windows.
 
+## Android compatibility
+
+MiCam Free Beta supports **Android 7.0 to Android 17** in its build configuration (minimum API 24, target API 37). Device tests are recorded in [TEST_RESULTS.md](TEST_RESULTS.md).
+
 ## Pair and stream
 
 1. Connect both devices to the same private network or join the phone's hotspot from Windows. After changing networks, select **Refresh networks** and choose the Windows IPv4 address for that connection.
