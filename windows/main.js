@@ -79,7 +79,7 @@ ipcMain.handle('save-choice', (event, key, value) => {
 });
 app.whenReady().then(() => {
   try { settings = openSettings(path.join(app.getPath('userData'), 'local-settings')); } catch {}
-  win = new BrowserWindow({ width: 760, height: 620, webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1080, height: 760, minWidth: 480, minHeight: 530, backgroundColor: '#0e1422', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   speaker.install(win); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.loadFile(path.join(__dirname, 'index.html'));

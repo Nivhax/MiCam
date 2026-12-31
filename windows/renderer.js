@@ -1,6 +1,13 @@
 ﻿'use strict';
 const status = document.querySelector('#status'), code = document.querySelector('#code'), network = document.querySelector('#network');
-window.miCam.onStatus(value => { status.textContent = value; });
+function setConnectionStatus(value) {
+  status.textContent = value;
+  if (/^(Connected|Reconnected)/.test(value)) status.dataset.state = 'ready';
+  else if (/^(Creating|Waiting|Connection lost)/.test(value)) status.dataset.state = 'waiting';
+  else if (/(error|Could not|expired)/i.test(value)) status.dataset.state = 'error';
+  else status.dataset.state = 'idle';
+}
+window.miCam.onStatus(setConnectionStatus);
 window.miCam.onCode(value => { code.value = value; });
 async function loadInterfaces() {
   const { list, preferred } = await window.miCam.interfaces();
@@ -15,10 +22,10 @@ async function loadInterfaces() {
   document.querySelector('#start').disabled = !list.length;
   document.querySelector('#refresh').title = list.length ? '' : 'No private IPv4 interface found';
 }
-document.querySelector('#start').addEventListener('click', async () => { try { if (!network.value) throw new Error('Choose a network'); await window.miCam.start(network.value); } catch (e) { status.textContent = 'Could not start pairing: ' + e.message; } });
+document.querySelector('#start').addEventListener('click', async () => { try { if (!network.value) throw new Error('Choose a network'); await window.miCam.start(network.value); } catch (e) { setConnectionStatus('Could not start pairing: ' + e.message); } });
 document.querySelector('#stop').addEventListener('click', async () => { await window.miCam.stop(); });
 function refreshNetworks() {
-  return loadInterfaces().catch(() => { status.textContent = 'Could not list network interfaces'; });
+  return loadInterfaces().catch(() => { setConnectionStatus('Could not list network interfaces'); });
 }
 document.querySelector('#refresh').addEventListener('click', refreshNetworks);
 window.addEventListener('focus', refreshNetworks);
@@ -87,6 +94,7 @@ window.miCam.onMic(({ kind, data }) => {
 
 const cameraStatus = document.querySelector('#camera-status');
 const cameraFrame = document.querySelector('#camera-frame');
+const cameraPlaceholder = document.querySelector('#camera-placeholder');
 let cameraRotation = 0;
 window.miCam.onCamera(({ kind, data }) => {
   if (kind === 'start') {
@@ -94,12 +102,15 @@ window.miCam.onCamera(({ kind, data }) => {
     cameraStatus.textContent = 'Waiting for camera frames';
   } else if (kind === 'frame') {
     cameraFrame.style.transform = 'rotate(' + cameraRotation + 'deg)';
+    cameraFrame.classList.toggle('quarter-turn', cameraRotation % 180 !== 0);
     cameraFrame.src = 'data:image/jpeg;base64,' + data;
+    cameraPlaceholder.hidden = true;
     cameraFrame.parentElement.hidden = false;
     cameraStatus.textContent = 'Camera streaming';
   } else if (kind === 'stop') {
     cameraFrame.removeAttribute('src');
     cameraFrame.parentElement.hidden = true;
+    cameraPlaceholder.hidden = false;
     cameraStatus.textContent = 'Camera off';
   }
 });
@@ -111,6 +122,7 @@ const pairingVerification = document.querySelector('#pairing-verification');
 window.miCam.onPairingOptions(({ qr, pin, verification }) => {
   pairingOptions.hidden = !(qr || pin);
   pairingQR.hidden = !qr;
+  document.querySelector('#qr-caption').hidden = !qr;
   if (qr) pairingQR.src = qr;
   else pairingQR.removeAttribute('src');
   document.querySelector('#pin-details').hidden = !pin;

@@ -78,3 +78,8 @@ Date: 2026-12-31
 - All 14 automated Windows tests passed, including per-device isolation, persistence across a restart, and preservation of the phone identity across reconnects.
 - Windows v11 launched and rendered pairing options. The Android debug APK built offline and installed on the TECNO LJ8. SHA-256: AF8E3EE80FC280163A8A5C91A4707C31B229AEC304EC5E1A29E3A6487FCEB5ED.
 - The tester paired v11 on the TECNO hotspot and reported the update working. Reapplying each individual media setting across an app reinstall was not tested.
+
+## v12 Windows interface
+
+- Redesigned the pairing, camera, and audio controls into a responsive dark workspace.
+- The packaged v12 EXE rendered at desktop and compact widths without horizontal overflow. The QR and six-digit displays updated correctly, and Disconnect cleared them. All 14 Windows automated tests passed.
