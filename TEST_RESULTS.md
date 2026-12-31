@@ -90,3 +90,10 @@ Date: 2026-12-31
 - Large JPEG frames are split into bounded messages so microphone frames can still be processed between camera chunks. All 16 automated tests passed, including chunk ordering and camera capability negotiation across reconnect.
 - Android debug APK built offline. SHA-256: 1C2B335DA66F63C6C31D894DFDB0B39C6B826241832398B70DEE67EE80BE269F. Windows v13 x64 was packaged.
 - v13 installed and opened on the TECNO. The Windows EXE opened, displayed all four camera quality choices and the compact Monitor control, and generated a pairing QR. Physical resolution and remote-control verification was pending at this check.
+
+## v14 pairing stability and settings cleanup
+
+- Removed Restore last settings from both apps. Windows still remembers its selected network. Android still remembers the camera lens and quality.
+- A regression test reproduced a desktop disconnect when Windows received a batch of valid HD camera messages larger than 64 KiB. The receiver now applies limits to individual messages and tracks valid media traffic as connection activity.
+- Android stops media when the activity goes into the background but keeps the paired socket while the activity exists. All 17 automated tests passed. Android debug APK built offline with SHA-256 7D971CBEA253949574DB24704E5F8E9241E5BAC9D3647B2634D7C68F9F6AB049.
+- Windows v14 opened, generated a QR code, and had no Restore button. The TECNO was unavailable over USB, so the reported disconnect was not retested on the phone.

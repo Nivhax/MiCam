@@ -17,12 +17,12 @@ If pairing times out, verify the selected interface, Windows Firewall access for
 
 ## Saved settings
 
-MiCam stores selections on each device. Windows remembers the last network interface and the monitoring and speaker-streaming choices for each phone. Android remembers microphone, speaker, camera and lens choices for each PC. After connecting, select **Restore last settings** to reapply the choices on that device. Pairing and reconnection still leave media off until you enable it or restore settings.
+Windows remembers the network interface. Android remembers the last camera lens and quality for each paired PC. Start media with its own control. Leaving the Android app pauses microphone, camera, and phone speaker playback while keeping the pairing active if Android keeps the app running.
 
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v13 development build is under *windows/dist/v13/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v14 development build is under *windows/dist/v14/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js settings.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
 Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

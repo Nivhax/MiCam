@@ -39,35 +39,18 @@ function clearAudio() {
   for (const source of scheduled) { try { source.stop(); } catch {} }
   scheduled.clear(); nextAudio = 0;
 }
-const restoreSettings = document.querySelector('#restore-settings');
-let savedSettings, settingsGeneration = 0;
-window.miCam.onDeviceSettings(({ connected, preset }) => {
-  settingsGeneration++;
+let monitorGeneration = 0;
+window.miCam.onCameraControls(() => {
+  monitorGeneration++;
   listening = false;
   clearAudio();
-  monitor.textContent = 'Monitor'; monitor.setAttribute('aria-pressed', 'false');
-  savedSettings = connected ? preset : null;
-  restoreSettings.hidden = !savedSettings;
-});
-function saveAudioChoice(key, value) {
-  const generation = settingsGeneration;
-  window.miCam.saveChoice(key, value).then(preset => {
-    if (settingsGeneration !== generation || !preset) return;
-    savedSettings = preset;
-    restoreSettings.hidden = false;
-  }).catch(() => {});
-}
-restoreSettings.addEventListener('click', () => {
-  if (!savedSettings) return;
-  if (savedSettings.monitor !== undefined && savedSettings.monitor !== listening) monitor.click();
-  if (savedSettings.speaker !== undefined) {
-    document.querySelector('#send-audio').dispatchEvent(new CustomEvent('restore-speaker', { detail: savedSettings.speaker }));
-  }
+  monitor.textContent = 'Monitor';
+  monitor.setAttribute('aria-pressed', 'false');
 });
 monitor.addEventListener('click', async () => {
-  const generation = settingsGeneration;
-  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Monitor'; monitor.setAttribute('aria-pressed', 'false'); saveAudioChoice('monitor', false); return; }
-  try { audio ||= new AudioContext(); await audio.resume(); if (generation !== settingsGeneration) return; listening = true; monitor.textContent = 'Stop monitoring'; monitor.setAttribute('aria-pressed', 'true'); saveAudioChoice('monitor', true); }
+  const generation = monitorGeneration;
+  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Monitor'; monitor.setAttribute('aria-pressed', 'false'); return; }
+  try { audio ||= new AudioContext(); await audio.resume(); if (generation !== monitorGeneration) return; listening = true; monitor.textContent = 'Stop monitoring'; monitor.setAttribute('aria-pressed', 'true'); }
   catch { micStatus.textContent = 'Could not enable audio output'; }
 });
 window.miCam.onMic(({ kind, data }) => {

@@ -37,8 +37,8 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
     clearTimeout(resumeTimer);
     socket.setTimeout(0);
     let heartbeat;
-    let lastPong = Date.now();
-    const onPong = resumeToken ? () => { lastPong = Date.now(); } : null;
+    let lastActivity = Date.now();
+    const onActivity = resumeToken ? () => { lastActivity = Date.now(); } : null;
     socket.once('close', () => {
       clearInterval(heartbeat);
       active = null;
@@ -48,14 +48,14 @@ function startPairing(host, { ready, approve, status, camera = false, enablePin 
       resumeTimer = setTimeout(() => { stop(); status('Disconnected'); }, 30000);
       status('Connection lost. Waiting for the phone to reconnect');
     });
-    try { connected(socket, onPong, peerId, cameraControls); } catch { socket.destroy(); return; }
+    try { connected(socket, onActivity, peerId, cameraControls); } catch { socket.destroy(); return; }
     const approval = { type: 'approved', camera, cameraControls };
     if (deviceId) approval.deviceId = deviceId;
     if (resumeToken) approval.resumeToken = resumeToken.toString('hex');
     socket.write(JSON.stringify(approval) + '\n');
-    if (onPong) {
+    if (onActivity) {
       heartbeat = setInterval(() => {
-        if (Date.now() - lastPong >= 12000) socket.destroy();
+        if (Date.now() - lastActivity >= 12000) socket.destroy();
         else if (socket.writableLength < 1536) socket.write('{"type":"ping"}\n');
       }, 4000);
     }

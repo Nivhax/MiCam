@@ -12,8 +12,7 @@ function lineLimit(input) {
   if (input.startsWith(CHUNK_PREFIX)) return CHUNK_SIZE + 128;
   return MAX_LINE;
 }
-const MAX_PENDING = 65536;
-function attachMicrophone(socket, onEvent, onCamera = () => {}, onPong = null) {
+function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = null) {
   let cameraActive = false, lastFrame = 0, chunks = [];
   function showFrame(data) {
     const now = Date.now();
@@ -40,7 +39,6 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onPong = null) {
   socket.on('data', chunk => {
     if (closed) return;
     pending += chunk;
-    if (pending.length > MAX_PENDING) { fail(); return; }
     let index;
     while ((index = pending.indexOf('\n')) !== -1) {
       if (index > lineLimit(pending)) { fail(); return; }
@@ -48,9 +46,11 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onPong = null) {
       let msg;
       try { msg = JSON.parse(line); } catch { fail(); return; }
       if (!msg || typeof msg !== 'object' || Array.isArray(msg)) { fail(); return; }
-      if (msg.type === 'pong' && onPong) {
-        onPong();
-      } else if (msg.type === 'mic-start') {
+      if (msg.type === 'pong' && onActivity) {
+        onActivity();
+        continue;
+      }
+      if (msg.type === 'mic-start') {
         if (active || msg.rate !== 16000 || msg.channels !== 1 || msg.format !== 's16le') { fail(); return; }
         active = true; tokens = 64000; last = Date.now(); watch(); onEvent('start');
       } else if (msg.type === 'mic-stop') {
@@ -90,6 +90,7 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onPong = null) {
         chunks.push(msg.data);
         if (msg.last) { showFrame(chunks.join('')); chunks = []; }
       } else { fail(); return; }
+      onActivity?.();
     }
     if (pending.length > lineLimit(pending)) fail();
   });

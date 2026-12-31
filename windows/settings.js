@@ -31,13 +31,7 @@ function openSettings(directory) {
   return {
     deviceId,
     network: () => read().network || '',
-    saveNetwork: network => save({ ...read(), network }),
-    preset: peer => deviceIdPattern.test(peer) ? read().presets?.[peer] ?? null : null,
-    saveChoice(peer, key, value) {
-      if (!deviceIdPattern.test(peer) || !['monitor', 'speaker'].includes(key) || typeof value !== 'boolean') return;
-      const current = read(), presets = current.presets || {};
-      save({ ...current, presets: { ...presets, [peer]: { ...presets[peer], [key]: value } } });
-    }
+    saveNetwork: network => save({ ...read(), network })
   };
 }
 module.exports = { openSettings, deviceIdPattern };

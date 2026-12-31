@@ -71,3 +71,21 @@ test('an out-of-order camera chunk closes the stream without displaying an incom
   assert.equal(s.destroyed, true);
   assert.deepEqual(camera, ['start', 'stop']);
 });
+
+test('coalesced HD camera data keeps the session alive when individual messages are bounded', () => {
+  const s = socket(), camera = [];
+  let activity = 0;
+  attachMicrophone(s, () => {}, (kind, data) => camera.push([kind, data]), () => activity++);
+  const jpeg = Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(90000)]).toString('base64');
+  const lines = [line({ type: 'camera-start', rotation: 0 })];
+  for (let offset = 0; offset < jpeg.length; offset += 12288) {
+    const end = Math.min(offset + 12288, jpeg.length);
+    lines.push(line({ type: 'camera-chunk', index: offset / 12288, last: end === jpeg.length, data: jpeg.slice(offset, end) }));
+  }
+  const delivery = lines.join('');
+  assert.ok(delivery.length > 65536);
+  s.emit('data', delivery);
+  assert.deepEqual(camera, [['start', 0], ['frame', jpeg]]);
+  assert.equal(activity, lines.length);
+  assert.equal(s.destroyed, false);
+});

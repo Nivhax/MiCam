@@ -25,11 +25,8 @@ async function endAudio(notify = true) {
 }
 
 window.miCam.onSpeakerClosed(() => { endAudio(false); });
-sendAudio.addEventListener('restore-speaker', ({ detail }) => {
-  if (Boolean(attempt) !== detail) sendAudio.click();
-});
 sendAudio.addEventListener('click', async () => {
-  if (attempt) { saveAudioChoice('speaker', false); await endAudio(); return; }
+  if (attempt) { await endAudio(); return; }
   const capture = { ending: false };
   attempt = capture;
   const current = () => attempt === capture && !capture.ending;
@@ -73,7 +70,6 @@ sendAudio.addEventListener('click', async () => {
     processor.connect(mute);
     mute.connect(context.destination);
     sendState.textContent = 'Sending Windows audio to the paired phone';
-    saveAudioChoice('speaker', true);
   } catch (_) {
     if (current()) {
       await endAudio();
