@@ -83,3 +83,10 @@ Date: 2026-12-31
 
 - Redesigned the pairing, camera, and audio controls into a responsive dark workspace.
 - The packaged v12 EXE rendered at desktop and compact widths without horizontal overflow. The QR and six-digit displays updated correctly, and Disconnect cleared them. All 14 Windows automated tests passed.
+
+## v13 camera controls
+
+- Windows shortens the microphone control to Monitor and adds Auto, 480p, 720p and 1080p requests, preview rotation, and remote front/rear switching after camera capture is started on Android. Windows shows the actual resolution the lens supplies.
+- Large JPEG frames are split into bounded messages so microphone frames can still be processed between camera chunks. All 16 automated tests passed, including chunk ordering and camera capability negotiation across reconnect.
+- Android debug APK built offline. SHA-256: 1C2B335DA66F63C6C31D894DFDB0B39C6B826241832398B70DEE67EE80BE269F. Windows v13 x64 was packaged.
+- v13 installed and opened on the TECNO. The Windows EXE opened, displayed all four camera quality choices and the compact Monitor control, and generated a pairing QR. Physical resolution and remote-control verification was pending at this check.

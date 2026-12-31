@@ -45,3 +45,29 @@ test('camera frames can be interleaved with microphone frames and stop on discon
   assert.deepEqual(mic, ['start', 'pcm', 'stop']);
   assert.deepEqual(camera, [['start', 90], ['frame', jpeg], ['stop', undefined]]);
 });
+
+test('camera chunks carry a larger JPEG without blocking interleaved microphone frames', () => {
+  const s = socket(), mic = [], camera = [];
+  attachMicrophone(s, kind => mic.push(kind), (kind, value) => camera.push([kind, value]));
+  const metadata = { rotation: 90, width: 1920, height: 1080, quality: 1080, front: true };
+  s.emit('data', start + line({ type: 'camera-start', ...metadata }));
+  const jpeg = Buffer.concat([Buffer.from([255, 216, 255]), Buffer.alloc(26000)]).toString('base64');
+  for (let offset = 0; offset < jpeg.length; offset += 12288) {
+    const end = Math.min(offset + 12288, jpeg.length);
+    const packet = line({ type: 'camera-chunk', index: offset / 12288, last: end === jpeg.length, data: jpeg.slice(offset, end) });
+    s.emit('data', packet.slice(0, 4096));
+    s.emit('data', packet.slice(4096) + line({ type: 'pcm', data }));
+  }
+  assert.deepEqual(camera, [['start', metadata], ['frame', jpeg]]);
+  assert.deepEqual(mic, ['start', 'pcm', 'pcm', 'pcm']);
+  assert.equal(s.destroyed, false);
+});
+
+test('an out-of-order camera chunk closes the stream without displaying an incomplete image', () => {
+  const s = socket(), camera = [];
+  attachMicrophone(s, () => {}, kind => camera.push(kind));
+  s.emit('data', line({ type: 'camera-start', rotation: 0 }));
+  s.emit('data', line({ type: 'camera-chunk', index: 1, last: true, data: 'AAAA' }));
+  assert.equal(s.destroyed, true);
+  assert.deepEqual(camera, ['start', 'stop']);
+});

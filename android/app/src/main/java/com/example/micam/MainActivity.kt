@@ -47,6 +47,8 @@ class MainActivity : AppCompatActivity() {
     private val deviceIdPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     private var windowsDeviceId: String? = null
     private var cameraSupported = false
+    private var cameraControls = false
+    private var cameraQuality = 0
     private var frontCamera = false
     private lateinit var restoreButton: Button
     private var paired = false
@@ -103,16 +105,27 @@ class MainActivity : AppCompatActivity() {
             text = "Switch front/rear camera"
             isEnabled = false
             setOnClickListener {
-                camera?.let {
-                    frontCamera = !frontCamera
-                    saveChoice("front", frontCamera)
-                    it.flip()
-                }
+                flipCamera()
             }
         }
         layout.addView(flipButton)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
+    private fun flipCamera() {
+        val active = camera ?: return
+        if (!flipButton.isEnabled) return
+        frontCamera = !frontCamera
+        saveChoice("front", frontCamera)
+        active.flip()
+    }
+
+    private fun setCameraQuality(quality: Int) {
+        if (quality !in listOf(0, 480, 720, 1080)) return
+        cameraQuality = quality
+        windowsDeviceId?.let { settings.edit().putInt("$it.camera_quality", quality).apply() }
+        camera?.setQuality(quality)
+    }
+
     private fun setSpeaker(enabled: Boolean) {
         speakerOn = enabled
         speaker?.setEnabled(enabled)
@@ -158,7 +171,7 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         lateinit var stream: CameraStreamer
-        stream = CameraStreamer(active, rotation, frontCamera) { message ->
+        stream = CameraStreamer(active, rotation, frontCamera, cameraControls, cameraQuality) { message ->
             runOnUiThread {
                 if (camera === stream) {
                     cameraState.text = message
@@ -203,6 +216,8 @@ class MainActivity : AppCompatActivity() {
     private fun resetMedia() {
         windowsDeviceId = null
         cameraSupported = false
+        cameraControls = false
+        cameraQuality = 0
         frontCamera = false
         restoreButton.visibility = android.view.View.GONE
         stopCamera()
@@ -322,7 +337,7 @@ class MainActivity : AppCompatActivity() {
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
-                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId)
+                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId).put("cameraControls", true)
                 if (shortPin == null) {
                     val secret = data.getString("secret")
                     require(secret.matches(Regex("[0-9a-f]{64}")))
@@ -377,6 +392,8 @@ class MainActivity : AppCompatActivity() {
                                 paired = true
                                 windowsDeviceId = approval.optString("deviceId").takeIf { deviceIdPattern.matches(it) }
                                 cameraSupported = approval.optBoolean("camera")
+                                cameraControls = approval.optBoolean("cameraControls")
+                                cameraQuality = windowsDeviceId?.let { settings.getInt("$it.camera_quality", 0) } ?: 0
                                 frontCamera = savedChoice("front")
                                 restoreButton.visibility = if (savedChoice("has_preset")) android.view.View.VISIBLE else android.view.View.GONE
                                 cameraButton.isEnabled = cameraSupported
@@ -394,7 +411,19 @@ class MainActivity : AppCompatActivity() {
                                         return@thread
                                     }
                                     "{\"type\":\"ping\"}" -> sendSessionMessage(current, JSONObject().put("type", "pong"))
-                                    else -> receiver.accept(line)
+                                    else -> {
+                                        if (line.startsWith("{\"type\":\"camera-control\",")) {
+                                            val command = JSONObject(line)
+                                            runOnUiThread {
+                                                if (synchronized(lock) { id == epoch && socket === current } && cameraControls) {
+                                                    when (command.optString("command")) {
+                                                        "quality" -> setCameraQuality(command.optInt("quality", -1))
+                                                        "flip" -> flipCamera()
+                                                    }
+                                                }
+                                            }
+                                        } else receiver.accept(line)
+                                    }
                                 }
                             }
                         } finally {

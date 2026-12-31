@@ -8,7 +8,7 @@ const speaker = require('./speaker-main');
 const QRCode = require('qrcode');
 const { advertise } = require('./discovery');
 const { openSettings } = require('./settings');
-let win, session, stopDiscovery, settings, activePeer = null, generation = 0;
+let win, session, stopDiscovery, settings, activePeer = null, cameraPeer = null, generation = 0;
 let pairingDisplay = 0;
 function clearPairingDisplay() {
   pairingDisplay++;
@@ -26,7 +26,11 @@ function setActivePeer(id) {
   activePeer = id;
   send('device-settings', { connected: id !== null, preset: id ? settings?.preset(id) : null });
 }
-function stop() { generation++; setActivePeer(null); speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
+function setCameraPeer(socket) {
+  cameraPeer = socket;
+  send('camera-controls', Boolean(socket));
+}
+function stop() { generation++; setCameraPeer(null); setActivePeer(null); speaker.clearPeer(); if (session) session.stop(true); session = null; send('mic', { kind: 'stop' }); send('camera', { kind: 'stop' }); send('status', 'Disconnected'); clearPairingDisplay(); }
 function trusted(event) { return win && event.sender === win.webContents; }
 ipcMain.handle('interfaces', event => { if (!trusted(event)) throw new Error('Denied'); return { list: interfaces(), preferred: settings?.network() || '' }; });
 ipcMain.handle('start', (event, host) => {
@@ -57,9 +61,10 @@ ipcMain.handle('start', (event, host) => {
       });
     },
     status: value => { if (id === generation) { send('status', value); if (value.startsWith('Connected') || value === 'Pairing code expired') clearPairingDisplay(); } },
-    connected: (socket, onPong, peerId) => {
+    connected: (socket, onPong, peerId, cameraControls) => {
       setActivePeer(peerId);
-      socket.once('close', () => { if (id === generation) setActivePeer(null); });
+      setCameraPeer(cameraControls ? socket : null);
+      socket.once('close', () => { if (id === generation) { setActivePeer(null); setCameraPeer(null); } });
       speaker.setPeer(socket); attachMicrophone(socket, (kind, data) => { if (id === generation) send('mic', { kind, data }); }, (kind, data) => {
       if (id === generation) send('camera', { kind, data });
     }, onPong); },
@@ -70,6 +75,12 @@ ipcMain.handle('start', (event, host) => {
   });
 });
 ipcMain.handle('stop', event => { if (!trusted(event)) throw new Error('Denied'); stop(); });
+ipcMain.handle('camera-command', (event, command, quality) => {
+  if (!trusted(event) || !cameraPeer || cameraPeer.destroyed) return false;
+  if (command !== 'flip' && !(command === 'quality' && [0, 480, 720, 1080].includes(quality))) return false;
+  cameraPeer.write(JSON.stringify({ type: 'camera-control', command, quality }) + '\n');
+  return true;
+});
 ipcMain.handle('save-choice', (event, key, value) => {
   if (!trusted(event) || !activePeer) return null;
   try {

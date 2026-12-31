@@ -45,7 +45,7 @@ window.miCam.onDeviceSettings(({ connected, preset }) => {
   settingsGeneration++;
   listening = false;
   clearAudio();
-  monitor.textContent = 'Enable local monitoring';
+  monitor.textContent = 'Monitor'; monitor.setAttribute('aria-pressed', 'false');
   savedSettings = connected ? preset : null;
   restoreSettings.hidden = !savedSettings;
 });
@@ -66,8 +66,8 @@ restoreSettings.addEventListener('click', () => {
 });
 monitor.addEventListener('click', async () => {
   const generation = settingsGeneration;
-  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Enable local monitoring'; saveAudioChoice('monitor', false); return; }
-  try { audio ||= new AudioContext(); await audio.resume(); if (generation !== settingsGeneration) return; listening = true; monitor.textContent = 'Disable local monitoring'; saveAudioChoice('monitor', true); }
+  if (listening) { listening = false; clearAudio(); monitor.textContent = 'Monitor'; monitor.setAttribute('aria-pressed', 'false'); saveAudioChoice('monitor', false); return; }
+  try { audio ||= new AudioContext(); await audio.resume(); if (generation !== settingsGeneration) return; listening = true; monitor.textContent = 'Stop monitoring'; monitor.setAttribute('aria-pressed', 'true'); saveAudioChoice('monitor', true); }
   catch { micStatus.textContent = 'Could not enable audio output'; }
 });
 window.miCam.onMic(({ kind, data }) => {
@@ -95,19 +95,62 @@ window.miCam.onMic(({ kind, data }) => {
 const cameraStatus = document.querySelector('#camera-status');
 const cameraFrame = document.querySelector('#camera-frame');
 const cameraPlaceholder = document.querySelector('#camera-placeholder');
-let cameraRotation = 0;
+const cameraQuality = document.querySelector('#camera-quality');
+const cameraRotate = document.querySelector('#camera-rotate');
+const cameraFlip = document.querySelector('#camera-flip');
+let cameraRotation = 0, localRotation = 0, cameraStarted = false, remoteCameraControls = false;
+let cameraDescription = 'Camera streaming';
+function updateCameraTransform() {
+  const rotation = (cameraRotation + localRotation) % 360;
+  cameraFrame.style.transform = 'rotate(' + rotation + 'deg)';
+  cameraFrame.classList.toggle('quarter-turn', rotation % 180 !== 0);
+}
+function updateCameraControls() {
+  cameraQuality.disabled = !remoteCameraControls;
+  cameraFlip.disabled = !remoteCameraControls || !cameraStarted;
+  cameraRotate.disabled = !cameraStarted;
+}
+window.miCam.onCameraControls(value => {
+  remoteCameraControls = value;
+  if (!value) {
+    cameraQuality.value = '0';
+    localRotation = 0;
+  }
+  updateCameraControls();
+});
+async function cameraCommand(command, quality) {
+  try {
+    if (await window.miCam.cameraCommand(command, quality)) return;
+  } catch {}
+  cameraStatus.textContent = 'Camera control unavailable';
+}
+cameraQuality.addEventListener('change', () => cameraCommand('quality', Number(cameraQuality.value)));
+cameraFlip.addEventListener('click', () => cameraCommand('flip'));
+cameraRotate.addEventListener('click', () => {
+  localRotation = (localRotation + 90) % 360;
+  updateCameraTransform();
+});
 window.miCam.onCamera(({ kind, data }) => {
   if (kind === 'start') {
-    cameraRotation = data;
+    cameraStarted = true;
+    cameraRotation = typeof data === 'number' ? data : data.rotation;
+    if (typeof data === 'object') {
+      cameraDescription = (data.front ? 'Front' : 'Rear') + ' · ' + data.width + ' × ' + data.height;
+      if ([0, 480, 720, 1080].includes(data.quality)) cameraQuality.value = String(data.quality);
+    } else {
+      cameraDescription = 'Camera streaming';
+    }
+    updateCameraControls();
     cameraStatus.textContent = 'Waiting for camera frames';
   } else if (kind === 'frame') {
-    cameraFrame.style.transform = 'rotate(' + cameraRotation + 'deg)';
-    cameraFrame.classList.toggle('quarter-turn', cameraRotation % 180 !== 0);
+    updateCameraTransform();
     cameraFrame.src = 'data:image/jpeg;base64,' + data;
     cameraPlaceholder.hidden = true;
     cameraFrame.parentElement.hidden = false;
-    cameraStatus.textContent = 'Camera streaming';
+    if (cameraStatus.textContent !== cameraDescription) cameraStatus.textContent = cameraDescription;
   } else if (kind === 'stop') {
+    cameraStarted = false;
+    updateCameraControls();
     cameraFrame.removeAttribute('src');
     cameraFrame.parentElement.hidden = true;
     cameraPlaceholder.hidden = false;
