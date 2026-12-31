@@ -108,3 +108,16 @@ test('Android JSON slash escaping does not disconnect a streaming phone', () => 
   assert.ok(camera[1][1] === jpeg);
   assert.equal(s.destroyed, false);
 });
+
+test('a rotation update can arrive between camera chunks without interrupting the stream', () => {
+  const s = socket(), events = [];
+  attachMicrophone(s, () => {}, (kind, value) => events.push([kind, value]));
+  const jpeg = '/9j/' + 'A'.repeat(16380);
+  s.emit('data', line({ type: 'camera-start', rotation: 0 }));
+  s.emit('data', line({ type: 'camera-chunk', index: 0, last: false, data: jpeg.slice(0, 12288) }));
+  s.emit('data', line({ type: 'camera-rotation', rotation: 90 }));
+  s.emit('data', line({ type: 'camera-chunk', index: 1, last: true, data: jpeg.slice(12288) }));
+  assert.deepEqual(events.map(([kind]) => kind), ['start', 'rotation', 'frame']);
+  assert.equal(events[1][1], 90);
+  assert.equal(s.destroyed, false);
+});

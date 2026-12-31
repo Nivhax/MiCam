@@ -4,10 +4,13 @@ import android.text.InputType
 import android.text.InputFilter
 import android.util.Base64
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -50,6 +53,11 @@ class MainActivity : AppCompatActivity() {
     private var cameraSupported = false
     private var cameraControls = false
     private var cameraQuality = 0
+    private val qualityOptions = intArrayOf(0, 480, 720, 1080)
+    private var cameraRotationControls = false
+    private var cameraRotation = 0
+    private lateinit var qualitySpinner: Spinner
+    private lateinit var rotateButton: Button
     private var frontCamera = false
     private var foreground = false
     private var paired = false
@@ -96,14 +104,42 @@ class MainActivity : AppCompatActivity() {
             }
         }
         layout.addView(cameraButton)
-        flipButton = Button(this).apply {
-            text = "Switch front/rear camera"
+        val qualityRow = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        val qualityLabel = TextView(this).apply { text = "Camera quality" }
+        qualitySpinner = Spinner(this).apply {
+            id = android.view.View.generateViewId()
             isEnabled = false
-            setOnClickListener {
-                flipCamera()
+            minimumHeight = (48 * resources.displayMetrics.density).toInt()
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_item,
+                qualityOptions.map { if (it == 0) "Auto" else "${it}p" }
+            ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                    if (paired && cameraControls) setCameraQuality(qualityOptions[position])
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
             }
         }
-        layout.addView(flipButton)
+        qualityLabel.labelFor = qualitySpinner.id
+        qualityRow.addView(qualityLabel)
+        qualityRow.addView(qualitySpinner, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        layout.addView(qualityRow)
+        val cameraActions = LinearLayout(this)
+        flipButton = Button(this).apply {
+            text = "Switch camera"
+            isEnabled = false
+            setOnClickListener { flipCamera() }
+        }
+        rotateButton = Button(this).apply {
+            text = "Rotate preview"
+            isEnabled = false
+            setOnClickListener { rotateCamera() }
+        }
+        cameraActions.addView(flipButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        cameraActions.addView(rotateButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        layout.addView(cameraActions)
         setContentView(ScrollView(this).apply { addView(layout) })
     }
     private fun flipCamera() {
@@ -115,10 +151,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setCameraQuality(quality: Int) {
-        if (quality !in listOf(0, 480, 720, 1080)) return
+        val index = qualityOptions.indexOf(quality)
+        if (index < 0 || cameraQuality == quality) return
         cameraQuality = quality
+        if (qualitySpinner.selectedItemPosition != index) qualitySpinner.setSelection(index)
         windowsDeviceId?.let { settings.edit().putInt("$it.camera_quality", quality).apply() }
         camera?.setQuality(quality)
+    }
+
+    private fun rotateCamera() {
+        val active = camera ?: return
+        if (!rotateButton.isEnabled || !cameraRotationControls) return
+        cameraRotation = (cameraRotation + 90) % 360
+        windowsDeviceId?.let { settings.edit().putInt("$it.camera_rotation", cameraRotation).apply() }
+        active.setRotation(cameraRotation)
     }
 
     private fun setSpeaker(enabled: Boolean) {
@@ -138,7 +184,7 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         lateinit var stream: CameraStreamer
-        stream = CameraStreamer(active, rotation, frontCamera, cameraControls, cameraQuality) { message ->
+        stream = CameraStreamer(active, rotation, frontCamera, cameraControls, cameraQuality, cameraRotation) { message ->
             runOnUiThread {
                 if (camera === stream) {
                     cameraState.text = message
@@ -149,6 +195,7 @@ class MainActivity : AppCompatActivity() {
         cameraState.text = "Starting camera"
         cameraButton.text = "Stop camera"
         flipButton.isEnabled = true
+        rotateButton.isEnabled = cameraRotationControls
         stream.start()
     }
 
@@ -156,6 +203,7 @@ class MainActivity : AppCompatActivity() {
         val stream = camera ?: return
         cameraButton.isEnabled = false
         flipButton.isEnabled = false
+        rotateButton.isEnabled = false
         cameraState.text = "Stopping camera"
         stream.stop {
             runOnUiThread {
@@ -177,13 +225,17 @@ class MainActivity : AppCompatActivity() {
         cameraState.text = "Camera off"
         cameraButton.text = "Start camera"
         flipButton.isEnabled = false
+        rotateButton.isEnabled = false
     }
 
     private fun resetMedia() {
         windowsDeviceId = null
         cameraSupported = false
         cameraControls = false
+        cameraRotationControls = false
+        qualitySpinner.isEnabled = false
         cameraQuality = 0
+        cameraRotation = 0
         frontCamera = false
         stopCamera()
         cameraButton.isEnabled = false
@@ -311,7 +363,7 @@ class MainActivity : AppCompatActivity() {
                 val port = data.getInt("port")
                 val pin = data.getString("fp")
                 require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
-                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId).put("cameraControls", true)
+                val request = JSONObject().put("name", "Android device").put("reconnect", true).put("deviceId", localDeviceId).put("cameraControls", true).put("cameraRotation", true)
                 if (shortPin == null) {
                     val secret = data.getString("secret")
                     require(secret.matches(Regex("[0-9a-f]{64}")))
@@ -367,7 +419,14 @@ class MainActivity : AppCompatActivity() {
                                 windowsDeviceId = approval.optString("deviceId").takeIf { deviceIdPattern.matches(it) }
                                 cameraSupported = approval.optBoolean("camera")
                                 cameraControls = approval.optBoolean("cameraControls")
-                                cameraQuality = windowsDeviceId?.let { settings.getInt("$it.camera_quality", 0) } ?: 0
+                                cameraRotationControls = approval.optBoolean("cameraRotation")
+                                val preferred = windowsDeviceId?.let { settings.getInt("$it.camera_quality", 0) }
+                                cameraQuality = preferred?.takeIf { it in qualityOptions } ?: 0
+                                qualitySpinner.setSelection(qualityOptions.indexOf(cameraQuality))
+                                qualitySpinner.isEnabled = cameraControls
+                                cameraRotation = if (cameraRotationControls) windowsDeviceId?.let {
+                                    settings.getInt("$it.camera_rotation", 0)
+                                } ?: 0 else 0
                                 frontCamera = windowsDeviceId?.let { settings.getBoolean("$it.front", false) } ?: false
                                 cameraButton.isEnabled = cameraSupported
                                 speaker = receiver
@@ -392,6 +451,7 @@ class MainActivity : AppCompatActivity() {
                                                     when (command.optString("command")) {
                                                         "quality" -> setCameraQuality(command.optInt("quality", -1))
                                                         "flip" -> flipCamera()
+                                                        "rotate" -> rotateCamera()
                                                     }
                                                 }
                                             }

@@ -110,3 +110,9 @@ Date: 2026-12-31
 - Auto prioritizes 480p. Camera sends at most one encoded frame in flight, paces Auto based on recent send time, and drops stale work. Windows decodes JPEG frames to a canvas and keeps only the newest pending frame. The camera still uses JPEG.
 - All 19 automated tests passed, including compact QR pairing. Windows v16 was packaged. The Android APK built offline with SHA-256 116E8BC5487FCB74FFDA5F3719F21AB5C631CB190372093C72F3020A4BBB9285.
 - Installed v16 on the TECNO LJ8. Windows displayed its QR on launch, without a full-code field. During live hotspot checks, the front 1080p preview rendered 41 frames in 10 seconds and the rear Auto 800 × 480 preview rendered 57 frames in eight seconds. Windows stayed connected during both measurement windows.
+
+## v17 Android camera controls
+
+- The Android app exposes camera quality and preview rotation. With v17 on both devices, either app can rotate the same preview without restarting the stream. Android remembers quality and rotation for each PC.
+- All 20 automated tests passed, including rotation between camera frame chunks and capability negotiation across reconnect. Windows v17 was packaged and the Android debug APK built offline. SHA-256: E9458BDAF2A3F724D16BA155774AE64574A1FA905B6456851129801E5138AD02.
+- Installed v17 on the TECNO LJ8. In a live hotspot session, tapping Rotate preview on Android changed the Windows orientation. Selecting 720p on the phone changed the live rear-camera preview to 1280 × 720 while Windows stayed paired.

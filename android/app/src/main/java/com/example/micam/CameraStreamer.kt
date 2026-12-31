@@ -23,6 +23,7 @@ class CameraStreamer(
     useFrontCamera: Boolean,
     private val advanced: Boolean,
     initialQuality: Int,
+    initialRotation: Int,
     private val status: (String) -> Unit
 ) {
     private val thread = HandlerThread("MiCam camera").apply { start() }
@@ -31,6 +32,20 @@ class CameraStreamer(
     private var texture: SurfaceTexture? = null
     private var streaming = false
     private var quality = initialQuality
+    private var sensorRotation = 0
+    private var rotationOffset = initialRotation
+
+    fun setRotation(offset: Int) {
+        handler.post {
+            if (!stopped) {
+                rotationOffset = offset
+                if (streaming) runCatching {
+                    writeCameraMessage(generation, JSONObject().put("type", "camera-rotation")
+                        .put("rotation", (sensorRotation + rotationOffset) % 360))
+                }
+            }
+        }
+    }
     private val sender = Executors.newSingleThreadExecutor()
     private val sending = AtomicBoolean()
     @Volatile private var generation = 0
@@ -95,7 +110,7 @@ class CameraStreamer(
             parameters.previewFormat = ImageFormat.NV21
             device.parameters = parameters
             val front = facing == Camera.CameraInfo.CAMERA_FACING_FRONT
-            val rotation = (info.orientation + if (front) displayRotation else 360 - displayRotation) % 360
+            sensorRotation = (info.orientation + if (front) displayRotation else 360 - displayRotation) % 360
             val preview = SurfaceTexture(0)
             texture = preview
             device.setPreviewTexture(preview)
@@ -158,7 +173,7 @@ class CameraStreamer(
                 }
             }
             repeat(2) { device.addCallbackBuffer(ByteArray(size.width * size.height * 3 / 2)) }
-            val start = JSONObject().put("type", "camera-start").put("rotation", rotation)
+            val start = JSONObject().put("type", "camera-start").put("rotation", (sensorRotation + rotationOffset) % 360)
             if (advanced) start.put("width", size.width).put("height", size.height).put("quality", quality).put("front", front)
             sendSessionMessage(socket, start)
             streaming = true

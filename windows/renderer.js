@@ -85,7 +85,7 @@ const cameraPlaceholder = document.querySelector('#camera-placeholder');
 const cameraQuality = document.querySelector('#camera-quality');
 const cameraRotate = document.querySelector('#camera-rotate');
 const cameraFlip = document.querySelector('#camera-flip');
-let cameraRotation = 0, localRotation = 0, cameraStarted = false, remoteCameraControls = false;
+let cameraRotation = 0, localRotation = 0, cameraStarted = false, remoteCameraControls = false, remoteRotation = false;
 let cameraDescription = 'Camera streaming';
 let frameGeneration = 0, pendingFrame = null, decodingFrame = false;
 const bitmapRenderer = cameraFrame.getContext('bitmaprenderer');
@@ -127,9 +127,10 @@ function updateCameraControls() {
   cameraFlip.disabled = !remoteCameraControls || !cameraStarted;
   cameraRotate.disabled = !cameraStarted;
 }
-window.miCam.onCameraControls(value => {
-  remoteCameraControls = value;
-  if (!value) {
+window.miCam.onCameraControls(({ controls, rotation }) => {
+  remoteCameraControls = controls;
+  remoteRotation = rotation;
+  if (!controls) {
     cameraQuality.value = '0';
     localRotation = 0;
   }
@@ -144,6 +145,7 @@ async function cameraCommand(command, quality) {
 cameraQuality.addEventListener('change', () => cameraCommand('quality', Number(cameraQuality.value)));
 cameraFlip.addEventListener('click', () => cameraCommand('flip'));
 cameraRotate.addEventListener('click', () => {
+  if (remoteRotation) { cameraCommand('rotate'); return; }
   localRotation = (localRotation + 90) % 360;
   updateCameraTransform();
 });
@@ -162,6 +164,9 @@ window.miCam.onCamera(({ kind, data }) => {
     updateCameraControls();
     updateCameraTransform();
     cameraStatus.textContent = 'Waiting for camera frames';
+  } else if (kind === 'rotation') {
+    cameraRotation = data;
+    updateCameraTransform();
   } else if (kind === 'frame') {
     pendingFrame = { data, generation: frameGeneration };
     paintCameraFrames();

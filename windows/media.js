@@ -70,6 +70,9 @@ function attachMicrophone(socket, onEvent, onCamera = () => {}, onActivity = nul
         onCamera('start', dimensions
           ? { rotation: msg.rotation, width: msg.width, height: msg.height, quality: msg.quality, front: msg.front }
           : msg.rotation);
+      } else if (msg.type === 'camera-rotation') {
+        if (!cameraActive || ![0, 90, 180, 270].includes(msg.rotation)) { fail(); return; }
+        onCamera('rotation', msg.rotation);
       } else if (msg.type === 'camera-stop') {
         endCamera();
       } else if (msg.type === 'camera-frame') {
