@@ -1,0 +1,17 @@
+# MiCam local and generated files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+local.properties
+.gradle/
+**/build/
+node_modules/
+dist/
+.idea/
+*.log
