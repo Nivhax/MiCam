@@ -1,6 +1,6 @@
 # MiCam
 
-MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The development builds support Android microphone monitoring on Windows Windows system audio playback on Android, and an experimental phone camera preview on Windows.
+MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The development builds support Android microphone monitoring on Windows, Windows system audio playback on Android, and an experimental phone camera preview on Windows.
 
 ## Pair and stream
 
