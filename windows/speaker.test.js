@@ -1,0 +1,24 @@
+﻿'use strict';
+const test = require('node:test'), assert = require('node:assert/strict');
+const fs = require('node:fs'), vm = require('node:vm'), { EventEmitter } = require('node:events');
+test('speaker IPC requires a peer and stops on disconnect', async () => {
+  const handlers = {}, listeners = {}; let display;
+  const electron = { ipcMain: { handle: (n, f) => handlers[n] = f, on: (n, f) => listeners[n] = f }, desktopCapturer: { getSources: async () => [{ id: 'screen' }] }, session: { defaultSession: { setDisplayMediaRequestHandler: f => display = f } } };
+  const module = { exports: {} };
+  vm.runInNewContext(fs.readFileSync('speaker-main.js', 'utf8'), { module, require: () => electron, Buffer, Uint8Array, Date });
+  const sent = [], contents = { mainFrame: {}, send: (...args) => sent.push(args) };
+  const win = { webContents: contents, isDestroyed: () => false }, event = { sender: contents };
+  module.exports.install(win);
+  assert.throws(() => handlers['speaker-begin'](event));
+  const socket = new EventEmitter(); socket.destroyed = false; socket.writableLength = 0; const writes = [];
+  socket.write = value => writes.push(JSON.parse(value)); module.exports.setPeer(socket);
+  assert.throws(() => handlers['speaker-begin']({ sender: {} }));
+  const picked = await new Promise(resolve => display({ frame: contents.mainFrame }, resolve));
+  assert.equal(picked.audio, 'loopback');
+  handlers['speaker-begin'](event); assert.equal(writes[0].type, 'speaker-start');
+  listeners['speaker-frame'](event, new Uint8Array([1, 2])); assert.equal(writes[1].data, 'AQI=');
+  listeners['speaker-frame'](event, new Uint8Array(2049)); assert.equal(writes.length, 2);
+  module.exports.clearPeer(); assert.equal(writes[2].type, 'speaker-stop');
+  listeners['speaker-frame'](event, new Uint8Array([1, 2])); assert.equal(writes.length, 3);
+  assert.throws(() => handlers['speaker-begin'](event));
+});

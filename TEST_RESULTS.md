@@ -26,3 +26,9 @@ Date: 2026-12-31
 - No physical phone was attached. The installed x86_64 emulator could not start without hardware acceleration; the Android Emulator hypervisor driver was not installed. A retry with -accel off also failed because software CPU emulation is unsupported for this x86_64 image. Android-to-Windows pairing, permissions, timeout, disconnect and all three network topologies require device testing. Firewall prompts for ADB and Electron were cancelled, so LAN access may be blocked.
 - Audio, camera, switching, streaming modes, reconnect, virtual devices, Bluetooth and Gemini are not implemented and were not tested. No meeting app compatibility is claimed. Security has not been independently audited.
 - Release signing, installer, public downloads and GitHub push are absent. See `INTEGRATION_RESEARCH.md` for virtual-device and Bluetooth investigation.
+
+## Latest v5 physical phone test (2026-12-31)
+- Debug APK built and v2 signature verified: 6,251,873 bytes; SHA-256 78634C5AEFF82228638C1519D2EEE1A2340A2ADCBA537113888610B5F2A8C3E4. Installed on TECNO LJ8, API 36.
+- On phone hotspot, one-use code was entered, Windows approved the request, and both sides showed paired. Android microphone ON and OFF corresponded to Windows active and inactive status with monitoring enabled. Audible microphone output remains unconfirmed.
+- Android speaker enabled; Windows sent system audio and played a test tone. The user reported hearing it on the phone. Capture stopped and Windows disconnected. This is one short test, not validation of latency, quality, interruptions, simultaneous audio or other topologies.
+- A temporary public-profile firewall exception for v5 was approved for this test, then removed; exact-program rule count was zero afterward. Camera, switching, reconnect, virtual devices, Bluetooth and Gemini remain unimplemented.

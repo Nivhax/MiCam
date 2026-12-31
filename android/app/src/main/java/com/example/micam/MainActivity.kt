@@ -28,6 +28,9 @@ class MainActivity : AppCompatActivity() {
     private var mic: MicrophoneStreamer? = null
     private lateinit var micState: TextView
     private lateinit var micButton: Button
+    private var speaker: SpeakerReceiver? = null
+    private var speakerOn = false
+    private lateinit var speakerButton: Button
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 32, 32, 32) }
@@ -40,12 +43,12 @@ class MainActivity : AppCompatActivity() {
         layout.addView(Button(this).apply { text = "Connect"; setOnClickListener { requestPair(code.text.toString().trim()) } })
         layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
         micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
-        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton)
-        layout.addView(TextView(this).apply { text = "Experimental microphone streaming. Camera, speaker, QR scanning and reconnect are not implemented yet." })
+        micButton = Button(this).apply { text = "Microphone ON"; isEnabled = false; setOnClickListener { toggleMicrophone() } }; layout.addView(micButton); speakerButton = Button(this).apply { text = "Speaker ON"; isEnabled = false; setOnClickListener { speakerOn = !speakerOn; speaker?.setEnabled(speakerOn); speakerButton.text = if (speakerOn) "Speaker OFF" else "Speaker ON" } }; layout.addView(speakerButton)
+        layout.addView(TextView(this).apply { text = "Experimental microphone and speaker streaming. Camera, QR scanning and reconnect are not implemented yet." })
         setContentView(ScrollView(this).apply { addView(layout) })
     }
     private fun resetMicrophone() {
-        paired = false; mic?.stop(); mic = null
+        paired = false; mic?.stop(); mic = null; speakerOn = false; speaker?.close(); speaker = null; speakerButton.text = "Speaker ON"; speakerButton.isEnabled = false
         micState.text = "Microphone OFF"; micButton.text = "Microphone ON"; micButton.isEnabled = false
     }
     private fun toggleMicrophone() {
@@ -129,10 +132,10 @@ class MainActivity : AppCompatActivity() {
                 val request = JSONObject().put("type", "pair").put("secret", secret).put("name", "Android device").toString() + "\n"
                 current.outputStream.write(request.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
                 report(id, "Waiting for approval on Windows")
-                val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
+                val receiver = SpeakerReceiver(); val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
                 require(JSONObject(reader.readLine() ?: "").optString("type") == "approved")
-                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; micButton.isEnabled = true; status.text = "Paired" } }
-                while (reader.read() != -1) {}
+                current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }
+                while (true) { val line = StringBuilder(); while (true) { val c = reader.read(); if (c < 0) throw java.io.EOFException(); if (c == 10) break; require(line.length < 4096); line.append(c.toChar()) }; receiver.accept(line.toString()) }
                 report(id, "Disconnected")
             } catch (_: Exception) { report(id, "Pairing failed or disconnected. Check the code and network.") }
             finally { try { s?.close() } catch (_: Exception) {}; synchronized(lock) { if (id == epoch) socket = null }; runOnUiThread { if (synchronized(lock) { id == epoch }) resetMicrophone() } }
