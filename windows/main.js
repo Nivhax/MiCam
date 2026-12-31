@@ -91,9 +91,10 @@ ipcMain.handle('camera-command', (event, command, value) => {
   cameraPeer.write(JSON.stringify({ type: 'camera-control', command, quality: value, enabled: command === 'power' ? value : undefined }) + '\n');
   return true;
 });
+if (process.platform === 'win32') app.setAppUserModelId('Nivhax.MiCam');
 app.whenReady().then(() => {
   try { settings = openSettings(path.join(app.getPath('userData'), 'local-settings')); } catch {}
-  win = new BrowserWindow({ width: 1080, height: 760, minWidth: 480, minHeight: 530, backgroundColor: '#0e1422', webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1080, height: 760, minWidth: 480, minHeight: 530, backgroundColor: '#111416', icon: path.join(__dirname, 'assets', 'micam.png'), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   speaker.install(win); win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
   win.loadFile(path.join(__dirname, 'index.html'));

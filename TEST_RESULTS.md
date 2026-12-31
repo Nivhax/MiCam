@@ -127,3 +127,9 @@ Date: 2026-12-31
 
 - Android now uses the Windows MiCam palette and lens mark for its header, launcher icon, and Android launch screen. Pairing, audio and camera controls are grouped into three cards.
 - The debug APK built offline and installed on the TECNO. The redesigned screen opened and its layout and logo were visually checked. SHA-256: 1A597CC1253FD665AA9B777832B64F67C4C8CE30B58C5AA9BC22778F72BB2FB0.
+
+## v21 phone preview and app icon
+
+- Android displays a native camera preview on the phone alongside the existing stream. When paired, the preview is the first panel, with audio controls below it.
+- Both apps use a charcoal and cyan palette and a high-resolution orbit icon based on the supplied reference. The icon is embedded in the Windows EXE at seven sizes.
+- All 22 Windows automated tests passed. The packaged Windows app rendered the updated logo and palette and opened its QR. The Android debug APK built and installed on the TECNO with SHA-256 26E9F3373C3075149873CD0FB1BC1273650CBFBCD11520FDF2D1853FAC5055DE. Simultaneous live preview on the two devices still needs a paired hardware test.

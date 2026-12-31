@@ -13,7 +13,7 @@ MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The 
 
 If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. After an unexpected drop, both v10 apps can reconnect for up to 30 seconds while the phone stays in MiCam and Windows keeps the same address. Turn media back on after reconnecting. A new code is needed after a manual disconnect.
 
-5. Turn on the phone camera from either app and allow camera access on Android. Use the camera controls in either app to choose **Auto**, **480p**, **720p**, or **1080p**, rotate the preview, and switch the active phone camera. The preview reports the actual resolution supported by the current lens. Auto prioritizes up to 480p and adjusts the frame pacing when sending slows down. Higher resolutions use lower frame-rate targets.
+5. Turn on the phone camera from either app and allow camera access on Android. Both apps show the live preview. Use the camera controls in either app to choose **Auto**, **480p**, **720p**, or **1080p**, rotate the preview, and switch the active phone camera. The preview reports the actual resolution supported by the current lens. Auto prioritizes up to 480p and adjusts the frame pacing when sending slows down. Higher resolutions use lower frame-rate targets.
 
 ## Saved settings
 
@@ -22,7 +22,7 @@ Windows remembers the network interface. Android remembers the last camera lens 
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v19 development build is under *windows/dist/v19/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v21 development build is under *windows/dist/v21/MiCam-win32-x64/MiCam.exe*. Keep the full folder together. For a fresh package with the taskbar icon, run npx electron-packager . MiCam --platform=win32 --arch=x64 --icon=assets/micam.ico --out=dist from the Windows project folder.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js settings.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
 Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

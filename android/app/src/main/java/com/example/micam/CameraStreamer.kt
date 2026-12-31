@@ -24,24 +24,31 @@ class CameraStreamer(
     private val advanced: Boolean,
     initialQuality: Int,
     initialRotation: Int,
+    private val preview: SurfaceTexture,
+    private val previewGeometry: (Int, Int, Int) -> Unit,
     private val status: (String) -> Unit
 ) {
     private val thread = HandlerThread("MiCam camera").apply { start() }
     private val handler = Handler(thread.looper)
     private var camera: Camera? = null
-    private var texture: SurfaceTexture? = null
     private var streaming = false
     private var quality = initialQuality
     private var sensorRotation = 0
+    private var previewWidth = 0
+    private var previewHeight = 0
     private var rotationOffset = initialRotation
 
     fun setRotation(offset: Int) {
         handler.post {
             if (!stopped) {
                 rotationOffset = offset
-                if (streaming) runCatching {
-                    writeCameraMessage(generation, JSONObject().put("type", "camera-rotation")
-                        .put("rotation", (sensorRotation + rotationOffset) % 360))
+                if (streaming) {
+                    val rotation = (sensorRotation + rotationOffset) % 360
+                    previewGeometry(previewWidth, previewHeight, rotation)
+                    runCatching {
+                        writeCameraMessage(generation, JSONObject().put("type", "camera-rotation")
+                            .put("rotation", rotation))
+                    }
                 }
             }
         }
@@ -111,9 +118,11 @@ class CameraStreamer(
             device.parameters = parameters
             val front = facing == Camera.CameraInfo.CAMERA_FACING_FRONT
             sensorRotation = (info.orientation + if (front) displayRotation else 360 - displayRotation) % 360
-            val preview = SurfaceTexture(0)
-            texture = preview
+            previewWidth = size.width
+            previewHeight = size.height
+            preview.setDefaultBufferSize(size.width, size.height)
             device.setPreviewTexture(preview)
+            previewGeometry(previewWidth, previewHeight, (sensorRotation + rotationOffset) % 360)
             val rect = Rect(0, 0, size.width, size.height)
             val jpeg = ByteArrayOutputStream(24 * 1024)
             val interval = when {
@@ -227,8 +236,6 @@ class CameraStreamer(
             runCatching { device.stopPreview() }
             runCatching { device.release() }
         }
-        texture?.release()
-        texture = null
         if (streaming) {
             streaming = false
             runCatching { sendSessionMessage(socket, JSONObject().put("type", "camera-stop")) }

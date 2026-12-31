@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp" android:height="48dp"
-    android:viewportWidth="48" android:viewportHeight="48">
-    <path android:fillColor="#AEC1FF"
-        android:pathData="M14,0H34Q48,0 48,14V34Q48,48 34,48H14Q0,48 0,34V14Q0,0 14,0Z" />
-    <path android:fillColor="@android:color/transparent" android:strokeColor="#192444"
-        android:strokeWidth="2.7"
-        android:pathData="M18,13H30Q35,13 35,18V30Q35,35 30,35H18Q13,35 13,30V18Q13,13 18,13Z" />
-    <path android:fillColor="#192444"
-        android:pathData="M20,18H28Q30,18 30,20V28Q30,30 28,30H20Q18,30 18,28V20Q18,18 20,18Z" />
-    <path android:fillColor="#AEC1FF" android:pathData="M22,22H26V26H22Z" />
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/micam_orbit"
+    android:gravity="fill" />

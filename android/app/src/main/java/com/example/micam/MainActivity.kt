@@ -1,18 +1,22 @@
 package com.example.micam
 import android.os.Bundle
 import android.content.res.ColorStateList
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
 import android.text.InputFilter
 import android.util.Base64
 import android.view.Gravity
+import android.view.TextureView
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -44,6 +48,14 @@ class MainActivity : AppCompatActivity() {
     private var socket: SSLSocket? = null
     private lateinit var status: TextView
     private lateinit var code: EditText
+    private lateinit var pairingControls: LinearLayout
+    private lateinit var disconnectButton: Button
+    private lateinit var preview: TextureView
+    private lateinit var previewHint: TextView
+    private var previewWidth = 0
+    private var previewHeight = 0
+    private var previewRotation = 0
+    private var waitingForPreview = false
     private val scanPairing = registerForActivityResult(ScanContract()) { result ->
         val raw = result.contents
         if (raw != null) {
@@ -87,12 +99,13 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = LinearLayout(this).apply {
+            isFocusableInTouchMode = true
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(24))
         }
         val header = row()
         header.addView(ImageView(this).apply {
-            setImageResource(R.drawable.micam_mark)
+            setImageResource(R.drawable.micam_orbit)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(46), dp(46)))
         header.addView(label("MiCam", 29f, bold = true), LinearLayout.LayoutParams(0, -2, 1f).apply {
@@ -100,14 +113,15 @@ class MainActivity : AppCompatActivity() {
         })
         root.addView(header, fullWidth(bottom = 18))
 
-        val connection = panel(root, "Connection")
         status = label("Disconnected", 13f, bold = true, muted = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             background = surface(R.color.micam_field, radius = 14)
             setPadding(dp(10), dp(7), dp(10), dp(7))
         }
-        connection.addView(status, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
-        connection.addView(action("Scan QR code", primary = true) {
+        header.addView(status, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        status.maxWidth = dp(140)
+        pairingControls = panel(root, "Connect to Windows")
+        pairingControls.addView(action("Scan QR code", primary = true) {
             scanPairing.launch(
                 ScanOptions().setCaptureActivity(QrScanActivity::class.java)
                     .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
@@ -136,21 +150,42 @@ class MainActivity : AppCompatActivity() {
         }
         pinRow.addView(code, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         pinRow.addView(action("Connect") { requestPair(code.text.toString().trim()) })
-        connection.addView(pinRow, fullWidth(top = 8))
-        connection.addView(action("Disconnect") { disconnect() }, fullWidth(top = 4))
-
-        val audio = panel(root, "Audio")
-        micState = label("Microphone OFF", 13f, muted = true)
-        audio.addView(micState, fullWidth(top = 6))
-        val audioActions = row()
-        micButton = action("Microphone ON") { toggleMicrophone() }.apply { isEnabled = false }
-        speakerButton = action("Speaker ON") { setSpeaker(!speakerOn) }.apply { isEnabled = false }
-        addActions(audioActions, micButton, speakerButton)
-        audio.addView(audioActions, fullWidth(top = 8))
+        pairingControls.addView(pinRow, fullWidth(top = 8))
 
         val video = panel(root, "Camera")
         cameraState = label("Camera off", 13f, muted = true)
         video.addView(cameraState, fullWidth(top = 6))
+        val previewFrame = FrameLayout(this).apply {
+            background = surface(R.color.micam_field, radius = 13, outlined = true)
+            clipToOutline = true
+        }
+        preview = TextureView(this).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
+                    if (waitingForPreview) startCamera()
+                }
+                override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
+                    updatePreviewTransform()
+                }
+                override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
+                    waitingForPreview = false
+                    if (camera != null) stopCamera()
+                    return true
+                }
+                override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
+                    if (camera != null && previewWidth > 0) previewHint.visibility = View.GONE
+                }
+            }
+        }
+        previewHint = label("Camera preview appears here", 14f, muted = true).apply {
+            gravity = Gravity.CENTER
+            background = surface(R.color.micam_field, radius = 13, outlined = true)
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        previewFrame.addView(preview, FrameLayout.LayoutParams(-1, -1))
+        previewFrame.addView(previewHint, FrameLayout.LayoutParams(-1, -1))
+        video.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(204)).apply { topMargin = dp(12) })
         cameraButton = action("Start camera") { setCameraPower(camera == null && !cameraPermissionPending) }
             .apply { isEnabled = false }
         video.addView(cameraButton, fullWidth(top = 8))
@@ -184,6 +219,16 @@ class MainActivity : AppCompatActivity() {
         rotateButton = action("Rotate preview") { rotateCamera() }.apply { isEnabled = false }
         addActions(cameraActions, flipButton, rotateButton)
         video.addView(cameraActions, fullWidth(top = 8))
+        val audio = panel(root, "Audio")
+        micState = label("Microphone OFF", 13f, muted = true)
+        audio.addView(micState, fullWidth(top = 6))
+        val audioActions = row()
+        micButton = action("Microphone ON") { toggleMicrophone() }.apply { isEnabled = false }
+        speakerButton = action("Speaker ON") { setSpeaker(!speakerOn) }.apply { isEnabled = false }
+        addActions(audioActions, micButton, speakerButton)
+        audio.addView(audioActions, fullWidth(top = 8))
+        disconnectButton = action("Disconnect") { disconnect() }.apply { visibility = View.GONE }
+        root.addView(disconnectButton, fullWidth(bottom = 12))
         root.addView(label("MiCam by NIKHIL", 12f, muted = true), fullWidth(top = 3))
 
         val scroll = ScrollView(this).apply {
@@ -196,6 +241,7 @@ class MainActivity : AppCompatActivity() {
             addView(root)
         }
         setContentView(scroll)
+        root.requestFocus()
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
             val edges = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
@@ -262,6 +308,21 @@ class MainActivity : AppCompatActivity() {
         row.addView(second, LinearLayout.LayoutParams(0, -2, 1f))
     }
 
+    private fun updatePreviewTransform() {
+        if (previewWidth == 0 || previewHeight == 0 || preview.width == 0 || preview.height == 0) return
+        val rotated = previewRotation % 180 != 0
+        val contentWidth = if (rotated) previewHeight else previewWidth
+        val contentHeight = if (rotated) previewWidth else previewHeight
+        val fit = minOf(preview.width.toFloat() / contentWidth, preview.height.toFloat() / contentHeight)
+        preview.setTransform(Matrix().apply {
+            postTranslate(-preview.width / 2f, -preview.height / 2f)
+            postScale(previewWidth.toFloat() / preview.width, previewHeight.toFloat() / preview.height)
+            postRotate(previewRotation.toFloat())
+            postScale(fit, fit)
+            postTranslate(preview.width / 2f, preview.height / 2f)
+        })
+    }
+
     private fun flipCamera() {
         val active = camera ?: return
         if (!flipButton.isEnabled) return
@@ -297,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         if (!paired || !cameraSupported) return
         if (!enabled) {
             cameraPermissionPending = false
+            waitingForPreview = false
             if (camera != null) stopCameraAfterDrain() else sendCameraEvent("camera-stop")
             return
         }
@@ -319,6 +381,9 @@ class MainActivity : AppCompatActivity() {
     private fun startCamera() {
         if (!foreground || !paired || !cameraSupported || camera != null) return
         val active = synchronized(lock) { socket } ?: return
+        val texture = preview.surfaceTexture
+        waitingForPreview = texture == null
+        if (texture == null) return
         val rotation = when (windowManager.defaultDisplay.rotation) {
             android.view.Surface.ROTATION_90 -> 90
             android.view.Surface.ROTATION_180 -> 180
@@ -326,7 +391,19 @@ class MainActivity : AppCompatActivity() {
             else -> 0
         }
         lateinit var stream: CameraStreamer
-        stream = CameraStreamer(active, rotation, frontCamera, cameraControls, cameraQuality, cameraRotation) { message ->
+        stream = CameraStreamer(
+            active, rotation, frontCamera, cameraControls, cameraQuality, cameraRotation, texture,
+            { width, height, angle ->
+                runOnUiThread {
+                    if (camera === stream) {
+                        previewWidth = width
+                        previewHeight = height
+                        previewRotation = angle
+                        updatePreviewTransform()
+                    }
+                }
+            }
+        ) { message ->
             runOnUiThread {
                 if (camera === stream) {
                     cameraState.text = message
@@ -369,6 +446,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearCameraControls() {
+        waitingForPreview = false
+        previewWidth = 0
+        previewHeight = 0
+        previewHint.visibility = View.VISIBLE
         camera = null
         cameraState.text = "Camera off"
         cameraButton.text = "Start camera"
@@ -377,6 +458,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetMedia() {
+        pairingControls.visibility = View.VISIBLE
+        disconnectButton.visibility = View.GONE
+        status.setTextColor(getColor(R.color.micam_muted))
         micControls = false
         micPermissionPending = false
         windowsDeviceId = null
@@ -465,6 +549,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         foreground = false
+        waitingForPreview = false
         cameraPermissionPending = false
         micPermissionPending = false
         setSpeaker(false)
