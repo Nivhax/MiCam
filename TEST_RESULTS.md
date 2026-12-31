@@ -133,3 +133,9 @@ Date: 2026-12-31
 - Android displays a native camera preview on the phone alongside the existing stream. When paired, the preview is the first panel, with audio controls below it.
 - Both apps use a charcoal and cyan palette and a high-resolution orbit icon based on the supplied reference. The icon is embedded in the Windows EXE at seven sizes.
 - All 22 Windows automated tests passed. The packaged Windows app rendered the updated logo and palette and opened its QR. The Android debug APK built and installed on the TECNO with SHA-256 26E9F3373C3075149873CD0FB1BC1273650CBFBCD11520FDF2D1853FAC5055DE. Simultaneous live preview on the two devices still needs a paired hardware test.
+
+## Android 1.0 Play upload bundle
+
+- The release uses application ID com.nivhax.micam, version code 1, minimum Android API 24, and target API 37.
+- The release build completed with R8 and release lint. MiCam-1.0.aab was signed with a dedicated upload key. The signature, package identity, and Desktop copy were verified. SHA-256: 959E5CEB5A32D791300B281B48BA69A3DB9492B60B44D8E5A60F1194BE4B671F.
+- The signed release build has not completed paired device testing and has not been uploaded to Play.

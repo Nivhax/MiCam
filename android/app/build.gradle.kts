@@ -9,7 +9,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.micam"
+        applicationId = "com.nivhax.micam"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
