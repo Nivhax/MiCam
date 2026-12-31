@@ -8,7 +8,7 @@
     "start": "electron ."
   },
   "keywords": [],
-  "author": "",
+  "author": "NIKHIL",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
