@@ -5,18 +5,18 @@ MiCam pairs an Android phone with a Windows PC over a private IPv4 network. The 
 ## Pair and stream
 
 1. Connect both devices to the same private network or join the phone's hotspot from Windows. After changing networks, select **Refresh networks** and choose the Windows IPv4 address for that connection.
-2. Create a one-use code on Windows, paste it into Android, and approve the expected request on Windows. The code expires after two minutes. Android pins the Windows TLS certificate fingerprint in the code. Share the code only through a trusted channel.
+2. Select **Create pairing code** on Windows. On Android, use **Scan QR code**, or enter the six-digit code and confirm that the verification label matches Windows. Approve the expected request on Windows. The code expires after two minutes. The full copy-and-paste code is also available.
 3. Turn on the Android microphone. The Windows meter shows incoming signal even with monitoring disabled. Select **Enable local monitoring** to listen.
 4. Turn on **Speaker** on Android and select **Send Windows audio** on Windows to stream system audio. Disconnect to end the session.
 
-If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. The listener uses the selected private IPv4 address. A new code is needed after disconnecting.
+If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. A new code is needed after disconnecting.
 
 5. In the v7 apps, select **Start camera** on Android and allow camera access. Use **Switch front/rear camera** to change lenses.
 
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v7 development build is under *windows/dist/v7/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v8 development build is under *windows/dist/v8/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
-QR pairing, automatic reconnection, and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.
+Automatic reconnection and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

@@ -73,3 +73,17 @@ window.miCam.onCamera(({ kind, data }) => {
     cameraStatus.textContent = 'Camera off';
   }
 });
+
+const pairingOptions = document.querySelector('#pairing-options');
+const pairingQR = document.querySelector('#pairing-qr');
+const pairingPIN = document.querySelector('#pairing-pin');
+const pairingVerification = document.querySelector('#pairing-verification');
+window.miCam.onPairingOptions(({ qr, pin, verification }) => {
+  pairingOptions.hidden = !(qr || pin);
+  pairingQR.hidden = !qr;
+  if (qr) pairingQR.src = qr;
+  else pairingQR.removeAttribute('src');
+  document.querySelector('#pin-details').hidden = !pin;
+  pairingPIN.textContent = pin || '';
+  pairingVerification.textContent = verification || '';
+});

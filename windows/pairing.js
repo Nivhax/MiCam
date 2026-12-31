@@ -21,9 +21,11 @@ function identity() {
   const fp = new crypto.X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase();
   return { cert: pem, key: forge.pki.privateKeyToPem(keys.privateKey), fp };
 }
-function startPairing(host, { ready, approve, status, camera = false, connected = () => {} }, allowLoopback = false) {
+function startPairing(host, { ready, approve, status, camera = false, enablePin = false, connected = () => {} }, allowLoopback = false) {
   if (!isPrivateIPv4(host) && !(allowLoopback && host === '127.0.0.1')) throw new Error('Select a private IPv4 interface');
   const id = identity(), secret = crypto.randomBytes(32), expires = Date.now() + 120000;
+  const pin = enablePin ? String(crypto.randomInt(1000000)).padStart(6, '0') : null;
+  let pinAttempts = 0;
   let used = false, pending = false, stopped = false;
   const sockets = new Set();
   const server = tls.createServer({ key: id.key, cert: id.cert, minVersion: 'TLSv1.2', handshakeTimeout: 10000 }, socket => {
@@ -48,7 +50,14 @@ function startPairing(host, { ready, approve, status, camera = false, connected 
       try { request = JSON.parse(input.slice(0, end)); } catch { socket.destroy(); return; }
       if (!request || typeof request !== 'object') { socket.destroy(); return; }
       const supplied = typeof request.secret === 'string' && /^[0-9a-f]{64}$/.test(request.secret) ? Buffer.from(request.secret, 'hex') : Buffer.alloc(0);
-      if (request.type !== 'pair' || supplied.length !== secret.length || !crypto.timingSafeEqual(supplied, secret) || Date.now() > expires) { socket.destroy(); return; }
+      let authorized = request.type === 'pair' && supplied.length === secret.length &&
+        crypto.timingSafeEqual(supplied, secret);
+      if (request.type === 'pair-pin' && pin !== null && pinAttempts < 5) {
+        pinAttempts++;
+        authorized = typeof request.pin === 'string' && /^[0-9]{6}$/.test(request.pin) &&
+          crypto.timingSafeEqual(Buffer.from(request.pin), Buffer.from(pin));
+      }
+      if (!authorized || Date.now() > expires) { socket.destroy(); return; }
       const name = String(request.name || 'Android device').replace(/[^\w .-]/g, '').slice(0, 40) || 'Android device';
       socket.setTimeout(60000, () => socket.destroy());
       let ok = false;
@@ -67,7 +76,9 @@ function startPairing(host, { ready, approve, status, camera = false, connected 
   server.listen(0, host, () => {
     if (stopped) return;
     const code = { host, port: server.address().port, fp: id.fp, secret: secret.toString('hex'), expires };
-    ready('MiCam1:' + Buffer.from(JSON.stringify(code)).toString('base64url'));
+    ready('MiCam1:' + Buffer.from(JSON.stringify(code)).toString('base64url'), {
+      host, port: code.port, fingerprint: id.fp, pin
+    });
   });
   const timer = setTimeout(() => { if (!used) { stop(); status('Pairing code expired'); } }, 120000);
   function stop() {

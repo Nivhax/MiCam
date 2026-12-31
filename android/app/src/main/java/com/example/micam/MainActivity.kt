@@ -8,7 +8,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.security.MessageDigest
@@ -24,6 +27,13 @@ class MainActivity : AppCompatActivity() {
     private var socket: SSLSocket? = null
     private lateinit var status: TextView
     private lateinit var code: EditText
+    private val scanPairing = registerForActivityResult(ScanContract()) { result ->
+        val raw = result.contents
+        if (raw != null) {
+            if (raw.startsWith("MiCam1:")) requestPair(raw)
+            else status.text = "That QR code is not a MiCam pairing code"
+        }
+    }
     private var paired = false
     private var mic: MicrophoneStreamer? = null
     private lateinit var micState: TextView
@@ -41,9 +51,16 @@ class MainActivity : AppCompatActivity() {
         layout.addView(TextView(this).apply { text = "MiCam - local pairing prototype"; textSize = 24f })
         status = TextView(this).apply { text = "Disconnected"; textSize = 18f }
         layout.addView(status)
-        layout.addView(TextView(this).apply { text = "Paste the one-use code from the Windows app. Share it only over a trusted channel." })
-        code = EditText(this).apply { hint = "MiCam1:..."; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; minLines = 4; maxLines = 6 }
+        layout.addView(TextView(this).apply { text = "Scan the Windows QR code or enter the six-digit code." })
+        code = EditText(this).apply { hint = "Six-digit code or full pairing code"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS; minLines = 1; maxLines = 3 }
         layout.addView(code, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        layout.addView(Button(this).apply {
+            text = "Scan QR code"
+            setOnClickListener {
+                scanPairing.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                    .setPrompt("Scan the MiCam code on Windows").setBeepEnabled(false))
+            }
+        })
         layout.addView(Button(this).apply { text = "Connect"; setOnClickListener { requestPair(code.text.toString().trim()) } })
         layout.addView(Button(this).apply { text = "Disconnect"; setOnClickListener { disconnect() } })
         micState = TextView(this).apply { text = "Microphone OFF" }; layout.addView(micState)
@@ -162,7 +179,7 @@ class MainActivity : AppCompatActivity() {
         if (android.os.Build.VERSION.SDK_INT >= 37 && checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             pendingCode = raw
             requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), 100)
-        } else connect(raw)
+        } else openPairing(raw)
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
@@ -174,21 +191,68 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == 101) { if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && paired) startMicrophone() else micState.text = "Microphone unavailable"; return }
         if (requestCode == 100) {
             val raw = pendingCode; pendingCode = null
-            if (raw != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) connect(raw)
+            if (raw != null && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) openPairing(raw)
             else status.text = "Local network permission is needed to pair"
         }
     }
-    private fun connect(raw: String) {
+    private fun openPairing(raw: String) {
+        when {
+            raw.matches(Regex("[0-9]{6}")) -> connectWithPin(raw)
+            raw.startsWith("MiCam1:") -> connect(raw)
+            else -> status.text = "Enter six digits or scan the MiCam QR code"
+        }
+    }
+
+    private fun connectWithPin(pin: String) {
+        disconnect()
+        val id = synchronized(lock) { epoch }
+        status.text = "Looking for MiCam on the local network"
+        thread(name = "MiCam discovery") {
+            try {
+                val endpoint = discoverPairingEndpoint(::privateIp)
+                val verification = endpoint.getString("fp").take(16).uppercase().chunked(4).joinToString(" ")
+                runOnUiThread {
+                    if (synchronized(lock) { id != epoch }) return@runOnUiThread
+                    status.text = "Verify the Windows pairing window"
+                    AlertDialog.Builder(this)
+                        .setTitle("Verify Windows")
+                        .setMessage("Continue only if Windows shows the same verification text.\n\n$verification")
+                        .setPositiveButton("Matches") { _, _ ->
+                            if (synchronized(lock) { id == epoch }) connect("", pin, endpoint)
+                        }
+                        .setNegativeButton("Cancel") { _, _ -> disconnect() }
+                        .setOnCancelListener { disconnect() }
+                        .show()
+                }
+            } catch (_: Exception) {
+                report(id, "Windows MiCam wasn't found. Check the Wi-Fi connection or scan its QR code.")
+            }
+        }
+    }
+
+    private fun connect(raw: String, shortPin: String? = null, endpoint: JSONObject? = null) {
         disconnect()
         val id = synchronized(lock) { epoch }
         status.text = "Connecting..."
         thread(name = "MiCam pairing") {
             var s: SSLSocket? = null
             try {
-                require(raw.startsWith("MiCam1:") && raw.length <= 3000)
-                val data = JSONObject(String(Base64.decode(raw.substring(7), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8))
-                val host = data.getString("host"); val port = data.getInt("port"); val pin = data.getString("fp"); val secret = data.getString("secret")
-                require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")) && secret.matches(Regex("[0-9a-f]{64}")))
+                val data = endpoint ?: run {
+                    require(raw.startsWith("MiCam1:") && raw.length <= 3000)
+                    JSONObject(String(Base64.decode(raw.substring(7), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING), Charsets.UTF_8))
+                }
+                val host = data.getString("host")
+                val port = data.getInt("port")
+                val pin = data.getString("fp")
+                require(privateIp(host) && port in 1..65535 && pin.matches(Regex("[0-9a-f]{64}")))
+                val request = JSONObject().put("name", "Android device")
+                if (shortPin == null) {
+                    val secret = data.getString("secret")
+                    require(secret.matches(Regex("[0-9a-f]{64}")))
+                    request.put("type", "pair").put("secret", secret)
+                } else {
+                    request.put("type", "pair-pin").put("pin", shortPin)
+                }
                 // Windows enforces expiry using the clock that issued the code.
                 val expected = pin.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
                 val trust = object : X509TrustManager {
@@ -210,8 +274,8 @@ class MainActivity : AppCompatActivity() {
                 current.soTimeout = 10000
                 current.startHandshake()
                 current.soTimeout = 70000
-                val request = JSONObject().put("type", "pair").put("secret", secret).put("name", "Android device").toString() + "\n"
-                current.outputStream.write(request.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
+                val requestLine = request.toString() + "\n"
+                current.outputStream.write(requestLine.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
                 report(id, "Waiting for approval on Windows")
                 val receiver = SpeakerReceiver(); val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
                 val approval = JSONObject(reader.readLine() ?: "")

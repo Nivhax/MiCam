@@ -48,3 +48,10 @@ Date: 2026-12-31
 - Android debug APK built offline and installed on the TECNO LJ8. SHA-256: 2BED36E24F1DF5675760F3F4F92E2077A6D8166D4DB2801233400394879E39C7.
 - The Windows v7 EXE launched and rendered the camera controls. All 11 automated tests passed, including interleaved camera and microphone frames and camera cleanup on disconnect.
 - Windows confirmed that the TECNO LJ8 paired over the phone hotspot after the code was entered via USB. The tester reported that the v7 features worked. Individual audio quality, audibility, latency, camera switching and other network topologies were not separately logged. QR pairing, automatic reconnection, and Windows virtual devices remain pending.
+
+## v8 pairing update
+
+- Windows displays a QR code and a six-digit entry code. QR includes the existing pinned-TLS pairing token. Six-digit entry discovers Windows locally, asks the Android user to compare the verification label, and sends the PIN over pinned TLS. Both modes require Windows approval.
+- All 12 Windows automated tests passed, including the six-digit attempt limit and continued availability of full-code pairing after the limit.
+- Android debug APK built offline. SHA-256: 388194CF6787022940093B2D20461B19B384E347EA94F20B81E744C1F05852DD. Windows x64 v8 package assembled. Optical QR scanning and pairing on other Wi-Fi topologies still need a device test.
+- The packaged Windows EXE displayed the QR and six-digit code, and a local UDP request returned the matching verification fingerprint without exposing the PIN. The USB test phone was unavailable, so v8 Android pairing was not tested on hardware.
