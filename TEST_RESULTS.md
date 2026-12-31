@@ -57,3 +57,10 @@ Date: 2026-12-31
 - The packaged Windows EXE displayed the QR and six-digit code, and a local UDP request returned the matching verification fingerprint without exposing the PIN. The USB test phone was unavailable, so v8 Android pairing was not tested on hardware.
 - Physical follow-up on the TECNO LJ8 and Windows over the phone hotspot passed both pairing modes in separate sessions. The tester scanned the QR from the Windows screen, then entered a fresh six-digit code, matched the verification label, and approved on Windows. Windows showed Connected after each test. Other network topologies remain untested with v8.
 - Android scanner update built and installed on the TECNO LJ8. The portrait viewfinder uses equal width and height and suppresses the moving scan line. The new scanner opened on the phone.
+
+## v9 Windows-to-Android audio update
+
+- Windows sends 16 ms PCM frames, limits the pending socket writes, and reduces the unused video capture workload. Android requests low-latency output and sizes the playback buffer to the device minimum or 40 ms, whichever is larger. This is a buffer target, not a measured end-to-end latency.
+- Android playback failures now stop only the phone speaker. Windows start/stop handlers coordinate capture and session cleanup. Earlier MiCam process crashes were not captured in the TECNO crash buffer.
+- All 12 automated Windows tests passed, including backpressure and start/stop checks. Windows v9 was packaged and opened. The debug APK built offline and installed on the TECNO LJ8. SHA-256: 867970AB5CD22C61A21BCB266D048440E226414E234B00728EA893452B6EE520.
+- In the TECNO hotspot smoke test, Windows reported streaming and Android reported an active 16 kHz MiCam playback track. No MiCam process crash appeared in the Android crash buffer during the check. Audible delay and longer-run stability remain unmeasured.

@@ -278,7 +278,17 @@ class MainActivity : AppCompatActivity() {
                 val requestLine = request.toString() + "\n"
                 current.outputStream.write(requestLine.toByteArray(Charsets.UTF_8)); current.outputStream.flush()
                 report(id, "Waiting for approval on Windows")
-                val receiver = SpeakerReceiver(); val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
+                lateinit var receiver: SpeakerReceiver
+                receiver = SpeakerReceiver {
+                    runOnUiThread {
+                        if (speaker === receiver) {
+                            speakerOn = false
+                            speakerButton.text = "Speaker ON"
+                            android.widget.Toast.makeText(this, "Phone speaker stopped. Tap Speaker ON to retry.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                val reader = current.inputStream.bufferedReader(Charsets.UTF_8)
                 val approval = JSONObject(reader.readLine() ?: "")
                 require(approval.optString("type") == "approved")
                 current.soTimeout = 0; runOnUiThread { if (synchronized(lock) { id == epoch && socket === current }) { paired = true; cameraButton.isEnabled = approval.optBoolean("camera"); speaker = receiver; speakerButton.isEnabled = true; micButton.isEnabled = true; status.text = "Paired" } }

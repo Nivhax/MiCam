@@ -1,44 +1,79 @@
-﻿'use strict';
+'use strict';
 const sendAudio = document.querySelector('#send-audio');
 const sendState = document.querySelector('#send-state');
-let stream = null, audioContext = null, processor = null, transmitting = false, starting = false, audioEpoch = 0;
+let attempt = null;
+
 async function endAudio(notify = true) {
-  audioEpoch++; starting = false;
-  const wasSending = transmitting; transmitting = false;
-  if (processor) { processor.onaudioprocess = null; processor.disconnect(); processor = null; }
-  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  if (audioContext) { audioContext.close().catch(() => {}); audioContext = null; }
-  sendAudio.textContent = 'Send Windows audio'; sendState.textContent = 'Windows audio stopped';
-  if (wasSending && notify) await window.miCam.speakerEnd().catch(() => {});
+  const previous = attempt;
+  if (!previous || previous.ending) return;
+  previous.ending = true;
+  sendAudio.disabled = true;
+  if (previous.processor) {
+    previous.processor.onaudioprocess = null;
+    previous.processor.disconnect();
+  }
+  previous.stream?.getTracks().forEach(track => track.stop());
+  const closing = previous.context?.close().catch(() => {});
+  if (notify && previous.begin) {
+    await previous.begin.then(() => window.miCam.speakerEnd()).catch(() => {});
+  }
+  await closing;
+  attempt = null;
+  sendAudio.disabled = false;
+  sendAudio.textContent = 'Send Windows audio';
+  sendState.textContent = 'Windows audio stopped';
 }
+
 window.miCam.onSpeakerClosed(() => { endAudio(false); });
 sendAudio.addEventListener('click', async () => {
-  if (transmitting || starting) { await endAudio(); return; }
-  starting = true; const id = ++audioEpoch;
-  sendAudio.textContent = 'Stop Windows audio'; sendState.textContent = 'Starting...';
+  if (attempt) { await endAudio(); return; }
+  const capture = { ending: false };
+  attempt = capture;
+  const current = () => attempt === capture && !capture.ending;
+  sendAudio.textContent = 'Stop Windows audio';
+  sendState.textContent = 'Starting...';
   try {
-    const capture = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
-    if (id !== audioEpoch) { capture.getTracks().forEach(t => t.stop()); return; }
-    stream = capture;
-    if (!stream.getAudioTracks().length) throw new Error('System audio unavailable');
-    stream.getAudioTracks()[0].onended = () => { endAudio(); };
-    audioContext = new AudioContext({ sampleRate: 16000 });
-    if (audioContext.sampleRate !== 16000) throw new Error('Sample rate unavailable');
-    await audioContext.resume();
-    if (id !== audioEpoch) return;
-    await window.miCam.speakerBegin();
-    if (id !== audioEpoch) { await window.miCam.speakerEnd().catch(() => {}); return; }
-    transmitting = true; starting = false;
-    const source = audioContext.createMediaStreamSource(stream);
-    processor = audioContext.createScriptProcessor(512, 1, 1);
-    const mute = audioContext.createGain(); mute.gain.value = 0;
-    processor.onaudioprocess = e => {
-      if (!transmitting) return;
-      const input = e.inputBuffer.getChannelData(0), bytes = new Uint8Array(input.length * 2), view = new DataView(bytes.buffer);
-      for (let i = 0; i < input.length; i++) { const x = Math.max(-1, Math.min(1, input[i])); view.setInt16(i * 2, x < 0 ? x * 32768 : x * 32767, true); }
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { max: 5 }, width: { max: 320 }, height: { max: 180 } },
+      audio: true
+    });
+    if (!current()) { stream.getTracks().forEach(track => track.stop()); return; }
+    capture.stream = stream;
+    const [audioTrack] = stream.getAudioTracks();
+    if (!audioTrack) throw new Error('System audio unavailable');
+    audioTrack.onended = () => { if (current()) endAudio(); };
+    const context = new AudioContext({ sampleRate: 16000, latencyHint: 'interactive' });
+    capture.context = context;
+    if (context.sampleRate !== 16000) throw new Error('Sample rate unavailable');
+    await context.resume();
+    if (!current()) return;
+    capture.begin = window.miCam.speakerBegin();
+    await capture.begin;
+    if (!current()) return;
+    const source = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(256, 1, 1);
+    capture.processor = processor;
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    processor.onaudioprocess = event => {
+      if (!current()) return;
+      const input = event.inputBuffer.getChannelData(0);
+      const bytes = new Uint8Array(input.length * 2);
+      const samples = new DataView(bytes.buffer);
+      for (let i = 0; i < input.length; i++) {
+        const value = Math.max(-1, Math.min(1, input[i]));
+        samples.setInt16(i * 2, value < 0 ? value * 32768 : value * 32767, true);
+      }
       window.miCam.speakerFrame(bytes);
     };
-    source.connect(processor); processor.connect(mute); mute.connect(audioContext.destination);
+    source.connect(processor);
+    processor.connect(mute);
+    mute.connect(context.destination);
     sendState.textContent = 'Sending Windows audio to the paired phone';
-  } catch (_) { if (id === audioEpoch) { await endAudio(); sendState.textContent = 'Audio unavailable or connection lost'; } }
+  } catch (_) {
+    if (current()) {
+      await endAudio();
+      sendState.textContent = 'Audio unavailable or connection lost';
+    }
+  }
 });

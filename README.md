@@ -18,7 +18,7 @@ If pairing times out, verify the selected interface, Windows Firewall access for
 ## Build and test
 
 - Android requires JDK 17 and Android SDK platform 37. From *android*, run .\gradlew.bat assembleDebug. The APK is under *android/app/build/outputs/apk/debug/app-debug.apk*.
-- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v8 development build is under *windows/dist/v8/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
+- Windows requires Node.js. From *windows*, run npm ci and npm start. The local v9 development build is under *windows/dist/v9/MiCam-win32-x64/MiCam.exe*. Keep the full folder together.
 - Run node --test pairing.test.js media.test.js integration.test.js speaker.test.js from *windows*. See [TEST_RESULTS.md](TEST_RESULTS.md) for device verification.
 
 Automatic reconnection and Windows virtual microphone and webcam are pending. See [INTEGRATION_RESEARCH.md](INTEGRATION_RESEARCH.md) for virtual-device research.

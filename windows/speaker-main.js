@@ -2,9 +2,10 @@
 const { ipcMain, desktopCapturer, session } = require('electron');
 let peer = null, sending = false, windowRef = null, tokens = 64000, last = 0;
 function notify() { if (windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('speaker-closed'); }
-function stop() {
+function stop(notifyRenderer = true) {
   if (sending && peer && !peer.destroyed) peer.write(JSON.stringify({ type: 'speaker-stop' }) + '\n');
-  sending = false; notify();
+  sending = false;
+  if (notifyRenderer) notify();
 }
 function setPeer(socket) {
   stop(); peer = socket;
@@ -24,10 +25,10 @@ function install(win) {
     sending = true; tokens = 64000; last = Date.now();
     peer.write(JSON.stringify({ type: 'speaker-start', rate: 16000, channels: 1, format: 's16le' }) + '\n');
   });
-  ipcMain.handle('speaker-end', e => { if (!trusted(e)) throw new Error('Denied'); stop(); });
+  ipcMain.handle('speaker-end', e => { if (!trusted(e)) throw new Error('Denied'); stop(false); });
   ipcMain.on('speaker-frame', (e, data) => {
     if (!trusted(e) || !sending || !peer || peer.destroyed || !(data instanceof Uint8Array)) return;
-    if (data.byteLength < 2 || data.byteLength > 2048 || data.byteLength % 2 || peer.writableLength > 8192) return;
+    if (data.byteLength < 2 || data.byteLength > 2048 || data.byteLength % 2 || peer.writableLength > 1536) return;
     const now = Date.now(); tokens = Math.min(64000, tokens + Math.max(0, now - last) * 64); last = now;
     if (tokens < data.byteLength) return;
     tokens -= data.byteLength;
