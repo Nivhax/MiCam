@@ -15,13 +15,13 @@ MiCam Free Beta supports **Android 7.0 to Android 17** in its build configuratio
 3. Turn on the phone microphone from either app. Windows can start it while MiCam is open on the phone and Android has granted microphone permission. The Windows meter shows incoming signal even with monitoring disabled. Select **Monitor** to listen.
 4. Turn on **Speaker** on Android and select **Send Windows audio** on Windows to stream system audio. Disconnect to end the session.
 
-If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. After an unexpected drop, both v10 apps can reconnect for up to 30 seconds while the phone stays in MiCam and Windows keeps the same address. Turn media back on after reconnecting. A new code is needed after a manual disconnect.
+If pairing times out, verify the selected interface, Windows Firewall access for the MiCam executable, and whether the access point isolates clients. Six-digit pairing uses local UDP discovery on port 45871. If discovery is blocked, use the QR code. The listener uses the selected private IPv4 address. After an unexpected drop, MiCam can reconnect for up to 30 seconds if Windows stays at the same address. A new code is needed after a manual disconnect.
 
 5. Turn on the phone camera from either app and allow camera access on Android. Both apps show the live preview. Use the camera controls in either app to choose **Auto**, **480p**, **720p**, or **1080p**, rotate the preview, and switch the active phone camera. The preview reports the actual resolution supported by the current lens. Auto prioritizes up to 480p and adjusts the frame pacing when sending slows down. Higher resolutions use lower frame-rate targets.
 
 ## Saved settings
 
-Windows remembers the network interface. Android remembers the last camera lens and quality for each paired PC. Start media with its own control. Leaving the Android app pauses microphone, camera, and phone speaker playback while keeping the pairing active if Android keeps the app running.
+Windows remembers the network interface. Android remembers microphone and phone speaker choices, plus camera lens, quality and rotation, for each paired PC. The microphone resumes when MiCam is visible and has permission. The camera requires a manual start. The active connection and phone speaker can continue in the background. On phones that suspend MiCam when the screen turns off, allow unrestricted battery use for MiCam in Android settings.
 
 ## Build and test
 

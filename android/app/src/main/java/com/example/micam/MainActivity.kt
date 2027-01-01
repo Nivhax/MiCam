@@ -350,6 +350,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setSpeaker(enabled: Boolean) {
+        windowsDeviceId?.let { settings.edit().putBoolean("$it.speaker_on", enabled).apply() }
         speakerOn = enabled
         speaker?.setEnabled(enabled)
         speakerButton.text = if (enabled) "Speaker OFF" else "Speaker ON"
@@ -459,7 +460,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetMedia() {
-        stopService(Intent(this, LinkService::class.java))
         pairingControls.visibility = View.VISIBLE
         disconnectButton.visibility = View.GONE
         status.setTextColor(getColor(R.color.micam_muted))
@@ -484,8 +484,11 @@ class MainActivity : AppCompatActivity() {
         setMicrophone(mic == null && !micPermissionPending)
     }
 
-    private fun setMicrophone(enabled: Boolean) {
+    private fun setMicrophone(enabled: Boolean, remember: Boolean = true) {
         if (!paired) return
+        if (!enabled || foreground) {
+            if (remember) windowsDeviceId?.let { settings.edit().putBoolean("$it.mic_on", enabled).apply() }
+        }
         if (!enabled) {
             micPermissionPending = false
             val stream = mic
@@ -539,6 +542,7 @@ class MainActivity : AppCompatActivity() {
     }
     private fun report(id: Int, value: String) { runOnUiThread { if (synchronized(lock) { id == epoch }) status.text = value } }
     private fun disconnect() {
+        stopService(Intent(this, LinkService::class.java))
         resetMedia()
         val old = synchronized(lock) { epoch++; val s = socket; socket = null; s }
         try { old?.close() } catch (_: Exception) {}
@@ -547,6 +551,15 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        restoreMicrophone()
+    }
+
+    private fun restoreMicrophone() {
+        if (!foreground || !paired ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        if (windowsDeviceId?.let { settings.getBoolean("$it.mic_on", false) } == true) {
+            setMicrophone(true, remember = false)
+        }
     }
 
     override fun onStop() {
@@ -729,6 +742,8 @@ class MainActivity : AppCompatActivity() {
                                 frontCamera = windowsDeviceId?.let { settings.getBoolean("$it.front", false) } ?: false
                                 cameraButton.isEnabled = cameraSupported
                                 speaker = receiver
+                                setSpeaker(windowsDeviceId?.let { settings.getBoolean("$it.speaker_on", false) } == true)
+                                restoreMicrophone()
                                 speakerButton.isEnabled = true
                                 micButton.isEnabled = true
                                 status.text = if (reconnecting) "Reconnected" else "Paired"
@@ -770,6 +785,7 @@ class MainActivity : AppCompatActivity() {
                             receiver.close()
                         }
                     } catch (error: IOException) {
+                        android.util.Log.i("MiCamLink", "Session socket closed: " + error.javaClass.simpleName)
                         if (token == null) throw error
                         if (established) retryUntil = android.os.SystemClock.elapsedRealtime() + 30000
                     } finally {
@@ -788,6 +804,10 @@ class MainActivity : AppCompatActivity() {
                 report(id, "Could not reach MiCam. Check the selected Windows network and create a new code.")
             } catch (_: Exception) {
                 report(id, "Session ended. Create a new Windows pairing code to connect.")
+            } finally {
+                runOnUiThread {
+                    if (synchronized(lock) { id == epoch }) stopService(Intent(this, LinkService::class.java))
+                }
             }
         }
     }
