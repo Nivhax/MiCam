@@ -19,6 +19,10 @@ If pairing times out, verify the selected interface, Windows Firewall access for
 
 5. Turn on the phone camera from either app and allow camera access on Android. Both apps show the live preview. Use the camera controls in either app to choose **Auto**, **480p**, **720p**, or **1080p**, rotate the preview, and switch the active phone camera. The preview reports the actual resolution supported by the current lens. Auto prioritizes up to 480p and adjusts the frame pacing when sending slows down. Higher resolutions use lower frame-rate targets.
 
+## Background control
+
+After pairing, tap **Enable background control** on the phone while MiCam is open and allow camera and microphone access. The paired Windows app can then start or stop the microphone and camera while the phone is locked or in another app. Use **Disable background control** or **Disconnect** on the phone to revoke that access. A new pairing requires enabling it again.
+
 ## Saved settings
 
 Windows remembers the network interface. Android remembers microphone and phone speaker choices, plus camera lens, quality and rotation, for each paired PC. Start the microphone while MiCam is open and grant microphone access. An active microphone stream can continue while you use another app or lock the screen. Android shows the microphone indicator during capture. If the connection ends, reopen MiCam to resume the microphone. The camera requires a manual start. The active connection and phone speaker can continue in the background. On phones that suspend MiCam when the screen turns off, allow unrestricted battery use for MiCam in Android settings.

@@ -1,3 +1,7 @@
+# Paired background control
+
+- Android 1.0.6 release APK built, signature verified, and installed and launched over USB on the TECNO. Testing camera and mic toggles after locking the phone requires a live paired session.
+
 # Android background connection
 
 - On the TECNO, 1.0.2 paired via QR but its connection dropped when the screen turned off. Phone logs showed the firmware freezing MiCam.

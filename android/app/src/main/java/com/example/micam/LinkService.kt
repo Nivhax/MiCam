@@ -20,22 +20,25 @@ class LinkService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         @Suppress("DEPRECATION")
-        val result = intent?.getParcelableExtra<ResultReceiver>("mic_result")
-        val microphone = result != null
+        val result = intent?.getParcelableExtra<ResultReceiver>("media_result")
+        val mode = intent?.action
+        val allowControl = mode == "arm" || (remoteControl && mode != "disarm")
         try {
-            showForegroundNotification(microphone)
+            showForegroundNotification(mode == "mic" || allowControl, allowControl)
+            remoteControl = allowControl
+            result?.send(1, null)
         } catch (_: SecurityException) {
             result?.send(0, null)
-            showForegroundNotification(false)
+            showForegroundNotification(false, false)
+            remoteControl = false
         }
-        if (microphone && microphoneForeground) result.send(1, null)
         acquireLocks()
         return START_NOT_STICKY
     }
 
-    private var microphoneForeground = false
+    private var remoteControl = false
 
-    private fun showForegroundNotification(microphone: Boolean) {
+    private fun showForegroundNotification(microphone: Boolean, allowControl: Boolean) {
         val channel = "micam_connection"
         if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java)
@@ -46,13 +49,17 @@ class LinkService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         val content = notification.setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle(if (microphone) "MiCam microphone is on" else "MiCam connection active")
+            .setContentTitle(when {
+                allowControl -> "MiCam background control enabled"
+                microphone -> "MiCam microphone is on"
+                else -> "MiCam connection active"
+            })
             .setContentText("Open MiCam to disconnect or change playback.")
             .setContentIntent(open).setOngoing(true).build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
         if (microphone && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (allowControl && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         ServiceCompat.startForeground(this, 21, content, type)
-        microphoneForeground = microphone
     }
 
     private fun acquireLocks() {

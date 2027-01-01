@@ -87,6 +87,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rotateButton: Button
     private var frontCamera = false
     private var foreground = false
+    private var backgroundControl = false
+    private var backgroundRequest: ResultReceiver? = null
+    private var retainedPreview: SurfaceTexture? = null
+    private lateinit var backgroundButton: Button
     private var paired = false
     private var mic: MicrophoneStreamer? = null
     private var micControls = false
@@ -167,13 +171,26 @@ class MainActivity : AppCompatActivity() {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                 override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-                    if (waitingForPreview) startCamera()
+                    val retained = retainedPreview
+                    if (retained != null) {
+                        preview.post {
+                            if (retainedPreview === retained && preview.surfaceTexture === texture) {
+                                preview.setSurfaceTexture(retained)
+                                retainedPreview = null
+                                updatePreviewTransform()
+                            }
+                        }
+                    } else if (waitingForPreview) startCamera()
                 }
                 override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) {
                     updatePreviewTransform()
                 }
                 override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                     waitingForPreview = false
+                    if (backgroundControl) {
+                        retainedPreview = texture
+                        return false
+                    }
                     if (camera != null) stopCamera()
                     return true
                 }
@@ -232,6 +249,9 @@ class MainActivity : AppCompatActivity() {
         addActions(audioActions, micButton, speakerButton)
         audio.addView(audioActions, fullWidth(top = 8))
         disconnectButton = action("Disconnect") { disconnect() }.apply { visibility = View.GONE }
+        backgroundButton = action("Enable background control") { toggleBackgroundControl() }
+            .apply { visibility = View.GONE }
+        root.addView(backgroundButton, fullWidth(bottom = 8))
         root.addView(disconnectButton, fullWidth(bottom = 12))
         root.addView(label("MiCam by NIKHIL", 12f, muted = true), fullWidth(top = 3))
 
@@ -367,14 +387,60 @@ class MainActivity : AppCompatActivity() {
             if (camera != null) stopCameraAfterDrain() else sendCameraEvent("camera-stop")
             return
         }
-        if (!foreground) { sendCameraEvent("camera-request-error", "foreground"); return }
+        if (!foreground && !backgroundControl) { sendCameraEvent("camera-request-error", "foreground"); return }
         if (camera != null || cameraPermissionPending) return
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!foreground) { sendCameraEvent("camera-request-error", "permission"); return }
             cameraPermissionPending = true
             requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 102)
             return
         }
         startCamera()
+    }
+
+    private val remotePermissions = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+
+    private fun toggleBackgroundControl() {
+        if (!paired || !foreground || backgroundRequest != null) return
+        if (backgroundControl) {
+            backgroundControl = false
+            stopCameraAfterDrain()
+            setMicrophone(false, remember = false)
+            runCatching { startService(Intent(this, LinkService::class.java).setAction("disarm")) }
+            updateBackgroundButton()
+        } else if (remotePermissions.any { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            requestPermissions(remotePermissions, 103)
+        } else {
+            armBackgroundControl()
+        }
+    }
+
+    private fun armBackgroundControl() {
+        if (remotePermissions.any { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            status.text = "Camera and microphone permissions are required for background control"
+            return
+        }
+        val request = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                if (backgroundRequest !== this) return
+                backgroundRequest = null
+                backgroundControl = resultCode == 1 && paired
+                if (!backgroundControl) status.text = "Could not enable background control"
+                updateBackgroundButton()
+            }
+        }
+        backgroundRequest = request
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(this,
+                Intent(this, LinkService::class.java).setAction("arm").putExtra("media_result", request))
+        } catch (_: RuntimeException) {
+            backgroundRequest = null
+            status.text = "Could not enable background control"
+        }
+    }
+
+    private fun updateBackgroundButton() {
+        backgroundButton.text = if (backgroundControl) "Disable background control" else "Enable background control"
     }
 
     private fun sendCameraEvent(type: String, reason: String? = null) {
@@ -384,9 +450,9 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun startCamera() {
-        if (!foreground || !paired || !cameraSupported || camera != null) return
+        if ((!foreground && !backgroundControl) || !paired || !cameraSupported || camera != null) return
         val active = synchronized(lock) { socket } ?: return
-        val texture = preview.surfaceTexture
+        val texture = retainedPreview ?: preview.surfaceTexture
         waitingForPreview = texture == null
         if (texture == null) return
         val rotation = when (windowManager.defaultDisplay.rotation) {
@@ -465,6 +531,7 @@ class MainActivity : AppCompatActivity() {
     private fun resetMedia() {
         pairingControls.visibility = View.VISIBLE
         disconnectButton.visibility = View.GONE
+        backgroundButton.visibility = View.GONE
         status.setTextColor(getColor(R.color.micam_muted))
         micControls = false
         micStartRequest = null
@@ -492,7 +559,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setMicrophone(enabled: Boolean, remember: Boolean = true) {
         if (!paired) return
-        if (!enabled || foreground) {
+        if (!enabled || foreground || backgroundControl) {
             if (remember) windowsDeviceId?.let { settings.edit().putBoolean("$it.mic_on", enabled).apply() }
         }
         if (!enabled) {
@@ -511,12 +578,13 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
-        if (!foreground) {
+        if (!foreground && !backgroundControl) {
             sendMicEvent("mic-request-error", "foreground")
             return
         }
         if (mic != null || micPermissionPending) return
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            if (!foreground) { sendMicEvent("mic-request-error", "permission"); return }
             micPermissionPending = true
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 101)
             return
@@ -537,9 +605,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private fun startMicrophone() {
-        if (!foreground || !paired || mic != null) return
+        if ((!foreground && !backgroundControl) || !paired || mic != null) return
         if (micStartRequest != null) return
         val active = synchronized(lock) { socket } ?: return
+        if (backgroundControl) {
+            beginMicrophoneCapture(active)
+            return
+        }
         val request = object : ResultReceiver(Handler(Looper.getMainLooper())) {
             override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
                 if (micStartRequest !== this) return
@@ -551,7 +623,7 @@ class MainActivity : AppCompatActivity() {
         micStartRequest = request
         try {
             androidx.core.content.ContextCompat.startForegroundService(
-                this, Intent(this, LinkService::class.java).putExtra("mic_result", request)
+                this, Intent(this, LinkService::class.java).setAction("mic").putExtra("media_result", request)
             )
         } catch (_: RuntimeException) {
             micStartRequest = null
@@ -583,6 +655,8 @@ class MainActivity : AppCompatActivity() {
     }
     private fun report(id: Int, value: String) { runOnUiThread { if (synchronized(lock) { id == epoch }) status.text = value } }
     private fun disconnect() {
+        backgroundControl = false
+        backgroundRequest = null
         stopService(Intent(this, LinkService::class.java))
         resetMedia()
         val old = synchronized(lock) { epoch++; val s = socket; socket = null; s }
@@ -608,12 +682,14 @@ class MainActivity : AppCompatActivity() {
         waitingForPreview = false
         cameraPermissionPending = false
         micPermissionPending = false
-        if (camera != null && cameraButton.isEnabled) stopCameraAfterDrain()
+        if (!backgroundControl && camera != null && cameraButton.isEnabled) stopCameraAfterDrain()
         super.onStop()
     }
 
     override fun onDestroy() {
         disconnect()
+        retainedPreview?.release()
+        retainedPreview = null
         super.onDestroy()
     }
     private fun privateIp(host: String): Boolean {
@@ -631,6 +707,10 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 103) {
+            if (foreground && paired) armBackgroundControl()
+            return
+        }
         if (requestCode == 102) {
             if (!cameraPermissionPending) return
             cameraPermissionPending = false
@@ -758,6 +838,8 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (synchronized(lock) { id == epoch && socket === current }) {
                                 paired = true
+                                backgroundButton.visibility = if (approval.optBoolean("camera")) View.VISIBLE else View.GONE
+                                updateBackgroundButton()
                                 if (foreground) runCatching {
                                     androidx.core.content.ContextCompat.startForegroundService(
                                         this, Intent(this, LinkService::class.java)
@@ -843,7 +925,11 @@ class MainActivity : AppCompatActivity() {
                 report(id, "Session ended. Create a new Windows pairing code to connect.")
             } finally {
                 runOnUiThread {
-                    if (synchronized(lock) { id == epoch }) stopService(Intent(this, LinkService::class.java))
+                    if (synchronized(lock) { id == epoch }) {
+                        backgroundControl = false
+                        backgroundRequest = null
+                        stopService(Intent(this, LinkService::class.java))
+                    }
                 }
             }
         }
