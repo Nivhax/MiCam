@@ -21,7 +21,7 @@ If pairing times out, verify the selected interface, Windows Firewall access for
 
 ## Saved settings
 
-Windows remembers the network interface. Android remembers microphone and phone speaker choices, plus camera lens, quality and rotation, for each paired PC. The microphone resumes when MiCam is visible and has permission. The camera requires a manual start. The active connection and phone speaker can continue in the background. On phones that suspend MiCam when the screen turns off, allow unrestricted battery use for MiCam in Android settings.
+Windows remembers the network interface. Android remembers microphone and phone speaker choices, plus camera lens, quality and rotation, for each paired PC. Start the microphone while MiCam is open and grant microphone access. An active microphone stream can continue while you use another app or lock the screen. Android shows the microphone indicator during capture. If the connection ends, reopen MiCam to resume the microphone. The camera requires a manual start. The active connection and phone speaker can continue in the background. On phones that suspend MiCam when the screen turns off, allow unrestricted battery use for MiCam in Android settings.
 
 ## Build and test
 

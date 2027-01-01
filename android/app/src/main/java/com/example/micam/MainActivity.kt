@@ -1,5 +1,8 @@
 package com.example.micam
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ResultReceiver
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Matrix
@@ -464,6 +467,7 @@ class MainActivity : AppCompatActivity() {
         disconnectButton.visibility = View.GONE
         status.setTextColor(getColor(R.color.micam_muted))
         micControls = false
+        micStartRequest = null
         micPermissionPending = false
         windowsDeviceId = null
         cameraSupported = false
@@ -484,6 +488,8 @@ class MainActivity : AppCompatActivity() {
         setMicrophone(mic == null && !micPermissionPending)
     }
 
+    private var micStartRequest: ResultReceiver? = null
+
     private fun setMicrophone(enabled: Boolean, remember: Boolean = true) {
         if (!paired) return
         if (!enabled || foreground) {
@@ -491,6 +497,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (!enabled) {
             micPermissionPending = false
+            if (micStartRequest != null) {
+                micStartRequest = null
+                updateLinkNotification()
+            }
             val stream = mic
             if (stream == null) {
                 sendMicEvent("mic-stop")
@@ -528,11 +538,42 @@ class MainActivity : AppCompatActivity() {
     }
     private fun startMicrophone() {
         if (!foreground || !paired || mic != null) return
+        if (micStartRequest != null) return
         val active = synchronized(lock) { socket } ?: return
+        val request = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+            override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                if (micStartRequest !== this) return
+                micStartRequest = null
+                if (!paired || synchronized(lock) { socket !== active }) return
+                if (resultCode == 1) beginMicrophoneCapture(active) else microphoneStartFailed()
+            }
+        }
+        micStartRequest = request
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                this, Intent(this, LinkService::class.java).putExtra("mic_result", request)
+            )
+        } catch (_: RuntimeException) {
+            micStartRequest = null
+            microphoneStartFailed()
+        }
+    }
+
+    private fun microphoneStartFailed() {
+        micState.text = "Could not start microphone"
+        sendMicEvent("mic-request-error", "capture")
+    }
+
+    private fun updateLinkNotification() {
+        if (paired) runCatching { startService(Intent(this, LinkService::class.java)) }
+    }
+
+    private fun beginMicrophoneCapture(active: SSLSocket) {
         lateinit var stream: MicrophoneStreamer
         stream = MicrophoneStreamer(active, { runOnUiThread { if (mic === stream && paired && micButton.isEnabled) micState.text = "Microphone ON" } }) { error -> runOnUiThread {
             if (mic === stream) {
                 mic = null; micState.text = error ?: "Microphone OFF"
+                updateLinkNotification()
                 micButton.text = "Microphone ON"; micButton.isEnabled = paired
                 if (error != null) sendMicEvent("mic-request-error", "capture")
             }
@@ -567,10 +608,6 @@ class MainActivity : AppCompatActivity() {
         waitingForPreview = false
         cameraPermissionPending = false
         micPermissionPending = false
-        if (mic != null) {
-            micButton.isEnabled = false
-            mic?.stop()
-        }
         if (camera != null && cameraButton.isEnabled) stopCameraAfterDrain()
         super.onStop()
     }
