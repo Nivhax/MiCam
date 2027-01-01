@@ -1,4 +1,12 @@
-# MiCam
+# <img src="https://raw.githubusercontent.com/Nivhax/MiCam/v0.1/windows/assets/micam.png" alt="" width="42" valign="middle"> MiCam
+
+## Download MiCam v0.1
+
+[![Download for Android](https://img.shields.io/badge/Download-Android-2E7D32)](https://github.com/Nivhax/MiCam/releases/download/v0.1/MiCam.apk)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-1769AA)](https://github.com/Nivhax/MiCam/releases/download/v0.1/MiCam-Setup.exe)
+
+[View the MiCam release and its assets](https://github.com/Nivhax/MiCam/releases/tag/v0.1)
+
 
 **Author** NIKHIL
 
