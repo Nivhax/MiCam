@@ -2,7 +2,7 @@
 
 - On the TECNO, 1.0.2 paired via QR but its connection dropped when the screen turned off. Phone logs showed the firmware freezing MiCam.
 - With signed 1.0.3 and a MiCam-only battery optimization exception, the same paired connection remained open after switching home and for 18 seconds with the screen off.
-- Version 1.0.4 adds per-PC microphone and speaker settings. Live verification of restoring both choices is pending.
+- Version 1.0.4 adds per-PC microphone and speaker settings. The user confirmed pairing and that the on/off choice is stored on the TECNO.
 
 # Test results - experimental microphone prototype
 Date: 2026-12-31
