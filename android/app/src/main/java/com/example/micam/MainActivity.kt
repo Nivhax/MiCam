@@ -1,5 +1,6 @@
 package com.example.micam
 import android.os.Bundle
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
@@ -458,6 +459,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun resetMedia() {
+        stopService(Intent(this, LinkService::class.java))
         pairingControls.visibility = View.VISIBLE
         disconnectButton.visibility = View.GONE
         status.setTextColor(getColor(R.color.micam_muted))
@@ -552,7 +554,6 @@ class MainActivity : AppCompatActivity() {
         waitingForPreview = false
         cameraPermissionPending = false
         micPermissionPending = false
-        setSpeaker(false)
         if (mic != null) {
             micButton.isEnabled = false
             mic?.stop()
@@ -707,6 +708,11 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (synchronized(lock) { id == epoch && socket === current }) {
                                 paired = true
+                                if (foreground) runCatching {
+                                    androidx.core.content.ContextCompat.startForegroundService(
+                                        this, Intent(this, LinkService::class.java)
+                                    )
+                                }
                                 windowsDeviceId = approval.optString("deviceId").takeIf { deviceIdPattern.matches(it) }
                                 micControls = approval.optBoolean("microphoneControl")
                                 cameraSupported = approval.optBoolean("camera")

@@ -1,5 +1,5 @@
 'use strict';
-const { ipcMain, desktopCapturer, session } = require('electron');
+const { ipcMain, session } = require('electron');
 let peer = null, sending = false, windowRef = null, tokens = 64000, last = 0;
 function notify() { if (windowRef && !windowRef.isDestroyed()) windowRef.webContents.send('speaker-closed'); }
 function stop(notifyRenderer = true) {
@@ -18,7 +18,7 @@ function install(win) {
     const respond = value => { try { Promise.resolve(callback(value)).catch(() => {}); } catch (_) {} };
     const expected = peer;
     if (!expected || request.frame !== win.webContents.mainFrame) return respond({});
-    desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then(sources => respond(peer === expected && sources[0] ? { video: sources[0], audio: 'loopback' } : {})).catch(() => respond({}));
+    respond({ video: request.frame, audio: 'loopback' });
   });
   ipcMain.handle('speaker-begin', e => {
     if (!trusted(e) || !peer || peer.destroyed || sending) throw new Error('Not connected');
