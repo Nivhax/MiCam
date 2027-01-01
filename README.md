@@ -21,7 +21,7 @@ If pairing times out, verify the selected interface, Windows Firewall access for
 
 ## Background control
 
-After pairing, tap **Enable background control** on the phone while MiCam is open and allow camera and microphone access. The paired Windows app can then start or stop the microphone and camera while the phone is locked or in another app. Use **Disable background control** or **Disconnect** on the phone to revoke that access. A new pairing requires enabling it again.
+An active camera stream started while MiCam is open can continue when you lock the phone or switch apps. To start the camera remotely while the phone is already in the background, tap **Enable background control** after pairing on the phone while MiCam is open and allow camera and microphone access. The paired Windows app can then start or stop the microphone and camera while the phone is locked or in another app. Use **Disable background control** or **Disconnect** on the phone to revoke that access. A new pairing requires enabling it again.
 
 ## Saved settings
 

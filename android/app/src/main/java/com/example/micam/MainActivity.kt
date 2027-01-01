@@ -90,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private var backgroundControl = false
     private var backgroundRequest: ResultReceiver? = null
     private var retainedPreview: SurfaceTexture? = null
+    private var cameraStartRequest: ResultReceiver? = null
+    private var cameraInForegroundService = false
     private lateinit var backgroundButton: Button
     private var paired = false
     private var mic: MicrophoneStreamer? = null
@@ -187,7 +189,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
                     waitingForPreview = false
-                    if (backgroundControl) {
+                    if (backgroundControl || cameraInForegroundService || cameraStartRequest != null) {
                         retainedPreview = texture
                         return false
                     }
@@ -207,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         previewFrame.addView(preview, FrameLayout.LayoutParams(-1, -1))
         previewFrame.addView(previewHint, FrameLayout.LayoutParams(-1, -1))
         video.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(204)).apply { topMargin = dp(12) })
-        cameraButton = action("Start camera") { setCameraPower(camera == null && !cameraPermissionPending) }
+        cameraButton = action("Start camera") { setCameraPower(camera == null && !cameraPermissionPending && cameraStartRequest == null) }
             .apply { isEnabled = false }
         video.addView(cameraButton, fullWidth(top = 8))
         val qualityRow = row().apply {
@@ -384,7 +386,10 @@ class MainActivity : AppCompatActivity() {
         if (!enabled) {
             cameraPermissionPending = false
             waitingForPreview = false
-            if (camera != null) stopCameraAfterDrain() else sendCameraEvent("camera-stop")
+            if (camera != null) stopCameraAfterDrain() else {
+                clearCameraControls()
+                sendCameraEvent("camera-stop")
+            }
             return
         }
         if (!foreground && !backgroundControl) { sendCameraEvent("camera-request-error", "foreground"); return }
@@ -450,11 +455,38 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("DEPRECATION")
     private fun startCamera() {
-        if ((!foreground && !backgroundControl) || !paired || !cameraSupported || camera != null) return
+        if ((!foreground && !backgroundControl && !cameraInForegroundService) || !paired || !cameraSupported || camera != null) return
         val active = synchronized(lock) { socket } ?: return
         val texture = retainedPreview ?: preview.surfaceTexture
         waitingForPreview = texture == null
         if (texture == null) return
+        if (!backgroundControl && !cameraInForegroundService) {
+            if (cameraStartRequest != null) return
+            val request = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    if (cameraStartRequest !== this) return
+                    cameraStartRequest = null
+                    if (!paired || synchronized(lock) { socket !== active }) return
+                    if (resultCode == 1) {
+                        cameraInForegroundService = true
+                        startCamera()
+                    } else {
+                        cameraState.text = "Could not start background camera"
+                        sendCameraEvent("camera-request-error", "capture")
+                    }
+                }
+            }
+            cameraStartRequest = request
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(this,
+                    Intent(this, LinkService::class.java).setAction("camera").putExtra("media_result", request))
+            } catch (_: RuntimeException) {
+                cameraStartRequest = null
+                cameraState.text = "Could not start background camera"
+                sendCameraEvent("camera-request-error", "capture")
+            }
+            return
+        }
         val rotation = when (windowManager.defaultDisplay.rotation) {
             android.view.Surface.ROTATION_90 -> 90
             android.view.Surface.ROTATION_180 -> 180
@@ -517,6 +549,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun clearCameraControls() {
+        if (cameraInForegroundService || cameraStartRequest != null) {
+            cameraInForegroundService = false
+            cameraStartRequest = null
+            updateLinkNotification("camera-stop")
+        }
         waitingForPreview = false
         previewWidth = 0
         previewHeight = 0
@@ -636,8 +673,8 @@ class MainActivity : AppCompatActivity() {
         sendMicEvent("mic-request-error", "capture")
     }
 
-    private fun updateLinkNotification() {
-        if (paired) runCatching { startService(Intent(this, LinkService::class.java)) }
+    private fun updateLinkNotification(action: String = "mic-stop") {
+        if (paired) runCatching { startService(Intent(this, LinkService::class.java).setAction(action)) }
     }
 
     private fun beginMicrophoneCapture(active: SSLSocket) {
@@ -682,7 +719,6 @@ class MainActivity : AppCompatActivity() {
         waitingForPreview = false
         cameraPermissionPending = false
         micPermissionPending = false
-        if (!backgroundControl && camera != null && cameraButton.isEnabled) stopCameraAfterDrain()
         super.onStop()
     }
 
